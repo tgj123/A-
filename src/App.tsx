@@ -1,127 +1,522 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { EnergyScene } from './components/EnergyScene'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { EnergyScene, MAX_VISIBLE_SECTORS } from './components/EnergyScene'
+import { MarketOverviewPanel } from './components/MarketOverviewPanel'
+import { CapitalOverviewPanel } from './components/CapitalOverviewPanel'
+import { LoadingCover } from './components/LoadingCover'
+import { getPresentationRoute, type ViewMode } from './playback/presentationRoute'
+export type { ViewMode } from './playback/presentationRoute'
 import { loadDailyFlow } from './data/fundFlow'
+import { loadMarketOverview, type MarketOverview, type MarketSession } from './data/marketOverview'
+import { buildChartTimeline } from './playback/chartModel'
+import { usePlayback } from './playback/usePlayback'
+import { clamp } from './playback/playbackModel'
+import { formatAmount } from './utils/format'
 import type { DailyFundFlow, SessionKey } from './types'
 
-export type ViewMode = 'am' | 'pm' | 'all'
+const MODE_LABEL = { am: '上午', pm: '下午', all: '全天' }
+const EMPTY_CAPITAL_FLOW: NonNullable<MarketOverview['capitalFlow']> = []
+const EMPTY_MARKET: MarketOverview = { quotes: [], mainFlow: null }
+type PlaybackSnapshot = { data: DailyFundFlow; market: MarketOverview; session: MarketSession }
 
-function getMode(): ViewMode {
-  const route = window.location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase()
-  if (route === 'pm' || route === 'all') return route
-  return 'am'
+function Icon({
+  name,
+}: {
+  name: 'play' | 'pause' | 'replay' | 'record' | 'exit'
+}) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      {name === 'play' && (
+        <path d="m9 5 10 7-10 7V5Z" fill="currentColor" stroke="none" />
+      )}
+      {name === 'pause' && (
+        <path d="M8 5v14M16 5v14" stroke="currentColor" strokeWidth="3" />
+      )}
+      {name === 'replay' && (
+        <path
+          d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      {name === 'record' && (
+        <>
+          <rect
+            x="3"
+            y="5"
+            width="12"
+            height="14"
+            rx="3"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          />
+          <path
+            d="m15 9 6-3v12l-6-3"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+      {name === 'exit' && (
+        <path
+          d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  )
 }
 
 export function App() {
-  const recording = new URLSearchParams(window.location.search).get('record') === '1'
-  const [data, setData] = useState<DailyFundFlow | null>(null)
+  const [recording, setRecording] = useState(
+    () => new URLSearchParams(window.location.search).get('record') === '1',
+  )
+  const [coverPinned, setCoverPinned] = useState(
+    () => new URLSearchParams(window.location.search).get('cover') === '1',
+  )
+  const [snapshot, setSnapshot] = useState<PlaybackSnapshot | null>(null)
   const [error, setError] = useState('')
-  const [mode, setMode] = useState<ViewMode>(getMode)
-  const [playbackTime, setPlaybackTime] = useState('')
-  const [playbackProgress, setPlaybackProgress] = useState(0)
-  const [replayCycle, setReplayCycle] = useState(0)
+  const [warning, setWarning] = useState('')
+  const [route, setRoute] = useState(() => getPresentationRoute(window.location.pathname))
+  const mode: ViewMode = route.mode
+  const marketSession = mode === 'am' ? 'midday' : 'close'
+  const current = snapshot?.session === marketSession ? snapshot : null
+  const data = current?.data ?? null
+  const market = current?.market ?? EMPTY_MARKET
+  const [retry, setRetry] = useState(0)
+  const [pending, setPending] = useState(false)
+  const [details, setDetails] = useState(false)
+  const detailTriggerRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const pendingRef = useRef<PlaybackSnapshot | null>(null)
+  const selectedSectors = !data
+    ? []
+    : mode === 'am'
+      ? data.morning.sectors
+      : mode === 'pm'
+        ? data.afternoon.sectors
+        : data.allDaySectors
+  const hasMinuteData = selectedSectors.some(
+    (sector) => sector.minuteFlow.length > 0,
+  )
+  const playback = usePlayback(data !== null && hasMinuteData && !coverPinned)
 
   useEffect(() => {
     const controller = new AbortController()
-    let hasLoaded = false
+    pendingRef.current = null
+    setPending(false)
+    setError('')
+    setWarning('')
+    let hasLoaded = false,
+      refreshing = false
     const refresh = async () => {
+      if (refreshing) return
+      refreshing = true
       try {
-        const nextData = await loadDailyFlow(controller.signal)
-        if (!controller.signal.aborted) {
+        const nextData = await loadDailyFlow(controller.signal, MAX_VISIBLE_SECTORS)
+        if (controller.signal.aborted) return
+        const nextMarket = await loadMarketOverview(nextData.tradingDate, marketSession, controller.signal)
+          .catch(() => EMPTY_MARKET)
+        if (controller.signal.aborted) return
+        const next: PlaybackSnapshot = { data: nextData, market: nextMarket, session: marketSession }
+        if (!hasLoaded) {
+          setSnapshot(next)
           hasLoaded = true
-          setData(nextData)
-          setError('') 
+        } else {
+          pendingRef.current = next
+          setPending(true)
         }
-      } catch (reason: unknown) {
-        if (!controller.signal.aborted && !hasLoaded) {
-          setError(reason instanceof Error ? reason.message : '数据加载失败')
-        }
+        setError('')
+        setWarning('')
+      } catch (reason) {
+        if (controller.signal.aborted) return
+        const message =
+          reason instanceof Error ? reason.message : '无法获取行情数据'
+        if (!hasLoaded) setError(message)
+        else setWarning('刷新暂不可用，当前回放保留上一份数据')
+      } finally {
+        refreshing = false
       }
     }
     void refresh()
-    // 每分钟刷新候选板块池；单轮播放内保持稳定，刷新后热点模块自动进入下一轮。
-    const timer = window.setInterval(() => {
+    const interval = window.setInterval(() => {
       if (!document.hidden) void refresh()
     }, 60_000)
     return () => {
       controller.abort()
-      window.clearInterval(timer)
+      window.clearInterval(interval)
     }
-  }, [])
+  }, [marketSession, retry])
 
+  const applyPending = () => {
+    if (pendingRef.current?.session === marketSession) {
+      setSnapshot(pendingRef.current)
+      pendingRef.current = null
+      setPending(false)
+    }
+  }
+  const replay = () => {
+    applyPending()
+    playback.restart()
+  }
   useEffect(() => {
-    const update = () => setMode(getMode())
+    const update = () => {
+      setRoute(getPresentationRoute(window.location.pathname))
+      setCoverPinned(new URLSearchParams(window.location.search).get('cover') === '1')
+      playback.restart()
+    }
     window.addEventListener('popstate', update)
     return () => window.removeEventListener('popstate', update)
-  }, [])
+  }, [playback.restart])
+  const toggleRecording = () => {
+    const next = !recording
+    setRecording(next)
+    const url = new URL(window.location.href)
+    if (next) url.searchParams.set('record', '1')
+    else url.searchParams.delete('record')
+    window.history.replaceState({}, '', url)
+    if (next) replay()
+  }
+  useEffect(() => {
+    if (!recording) return
+    const exit = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setRecording(false)
+      const url = new URL(window.location.href)
+      url.searchParams.delete('record')
+      window.history.replaceState({}, '', url)
+    }
+    window.addEventListener('keydown', exit)
+    return () => window.removeEventListener('keydown', exit)
+  }, [recording])
+  const togglePlayback = () => {
+    if (playback.phase === 'complete' || (!hasMinuteData && pending)) replay()
+    else playback.toggle()
+  }
+  const sectors = useMemo(
+    () =>
+      !data
+        ? []
+        : mode === 'am'
+          ? data.morning.sectors
+          : mode === 'pm'
+            ? data.afternoon.sectors
+            : data.allDaySectors,
+    [data, mode],
+  )
+  const timeline = useMemo(() => buildChartTimeline(sectors), [sectors])
+  const framePosition = playback.chartProgress * (timeline.length - 1)
+  const frameIndex = Math.min(timeline.length - 1, Math.floor(framePosition))
+  const time = timeline[frameIndex] ?? (mode === 'pm' ? '13:00' : '09:30')
+  const overviewVisible =
+    hasMinuteData &&
+    (playback.phase === 'overview' ||
+      (!playback.reducedMotion && playback.phase === 'transition'))
+  const headerProgress = !hasMinuteData ? 1 : playback.reducedMotion
+    ? (overviewVisible ? 0 : 1)
+    : playback.transition
+  const headingOpacity = 1 - clamp(headerProgress / 0.36)
+  const stampOpacity = clamp((headerProgress - 0.52) / 0.48)
+  const chartReady = !hasMinuteData || playback.phase !== 'overview'
+  const chartReveal =
+    !hasMinuteData || playback.reducedMotion
+      ? 1
+      : clamp((playback.transition - 0.12) / 0.88)
+  // The chart's text waits until the first cards have cleared its space.
+  const chartChromeReveal =
+    !hasMinuteData || playback.reducedMotion
+      ? 1
+      : clamp((playback.transition - 0.48) / 0.52)
+  const closeDetails = () => {
+    dialogRef.current?.close()
+    setDetails(false)
+    detailTriggerRef.current?.focus()
+  }
+  const openDetails = () => {
+    if (playback.running) playback.toggle()
+    setDetails(true)
+  }
+  const session: SessionKey =
+    mode === 'am' ? 'morning' : mode === 'pm' ? 'afternoon' : 'summary'
 
-  const sectors = useMemo(() => {
-    if (!data) return []
-    if (mode === 'am') return data.morning.sectors
-    if (mode === 'pm') return data.afternoon.sectors
-    return data.allDaySectors
-  }, [data, mode])
-
-  const session: SessionKey = mode === 'am' ? 'morning' : mode === 'pm' ? 'afternoon' : 'summary'
-  const sessionStart = mode === 'pm' ? '13:00' : '09:30'
-  const sessionEnd = mode === 'am' ? '11:30' : '15:00'
-  const onPlaybackTime = useCallback((time: string) => setPlaybackTime(time), [])
-  const onPlaybackProgress = useCallback((progress: number) => setPlaybackProgress(progress), [])
-  const onReplay = useCallback(() => {
-    setPlaybackTime(sessionStart)
-    setPlaybackProgress(0)
-    setReplayCycle((value) => value + 1)
-  }, [sessionStart])
-  const onHighlight = useCallback(() => undefined, [])
-
-  if (error) return <main className="chart-message">{error}</main>
-  if (!data) return <main className="chart-message">加载中</main>
+  if (!data || coverPinned)
+    return (
+      <LoadingCover
+        mode={mode}
+        tradingDate={data?.tradingDate}
+        error={error}
+        pinned={coverPinned}
+        recording={recording}
+        onRetry={() => {
+          setError('')
+          setRetry((value) => value + 1)
+        }}
+        onPlay={() => {
+          const url = new URL(window.location.href)
+          url.searchParams.delete('cover')
+          window.history.replaceState({}, '', url)
+          setCoverPinned(false)
+          replay()
+        }}
+      />
+    )
 
   return (
-    <main className={`chart-page${recording ? ' chart-page--recording' : ''}`}>
-      <header className="chart-header">
-        <div className="playback-control" aria-label="行情回放进度">
-          <div className="playback-meta">
-            <span className="playback-label">
-              主力资金净流入流出追踪
-            </span>
-            <strong className="playback-time">{playbackTime || sessionStart}</strong>
-          </div>
-          <div className="playback-row">
-            <span className="playback-boundary">{sessionStart}</span>
+    <main
+      className={`broadcast${recording ? ' broadcast--recording' : ''}`}
+      data-phase={playback.phase}
+    >
+      <header className="broadcast-header">
+        <div className="broadcast-heading">
+          <h1 style={{ opacity: headingOpacity }} aria-hidden={headingOpacity === 0}>
+            主力资金<span>流向</span>
+          </h1>
+          <div className="report-edition-track" style={{ opacity: stampOpacity, transform: `translateX(${(1 - headerProgress) * 100}%)` }} aria-hidden={stampOpacity === 0}>
             <div
-              className="playback-track"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(playbackProgress * 100)}
+              className={`report-edition report-edition--${mode === 'am' ? 'midday' : 'close'}`}
+              style={{ transform: `translateX(${(headerProgress - 1) * 100}%)` }}
             >
-              <span className="playback-fill" style={{ width: `${playbackProgress * 100}%` }} />
-              <span className="playback-thumb" style={{ left: `${playbackProgress * 100}%` }} />
+              <time dateTime={data.tradingDate}>
+                {data.tradingDate.slice(5).replace('-', '.')}
+              </time>
+              <span>{mode === 'am' ? '午盘' : '收盘'}</span>
             </div>
-            <span className="playback-boundary">{sessionEnd}</span>
-            <button className="replay-button" type="button" onClick={onReplay} aria-label="重新播放行情动画">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20 11a8 8 0 1 1-2.34-5.66L20 7.68M20 3v4.68h-4.68" />
-              </svg>
-              <span></span>
-            </button>
+          </div>
+          <div className="playback-stamp" style={{ opacity: stampOpacity }} aria-hidden={stampOpacity === 0} aria-label="回放时间">
+            <strong>{hasMinuteData ? time : '—'}</strong>
           </div>
         </div>
       </header>
-      <section className="chart-stage">
-        <EnergyScene
-          sectors={sectors}
-          session={session}
-          playing
-          cycle={(mode === 'am' ? 1 : mode === 'pm' ? 2 : 3) * 1_000 + replayCycle}
-          onHighlight={onHighlight}
-          onPlaybackTime={onPlaybackTime}
-          onPlaybackProgress={onPlaybackProgress}
-        />
+
+      <section className="presentation" aria-label="市场资金演播">
+        <div
+          className="chart-panel"
+          style={{
+            opacity: chartReady ? chartReveal : 0,
+            transform:
+              !chartReady || playback.reducedMotion
+                ? 'none'
+                : `perspective(1000px) translateY(${(1 - chartReveal) * 18}px) rotateX(${(1 - chartReveal) * -7}deg) scale(${0.985 + chartReveal * 0.015})`,
+          }}
+          aria-hidden={!chartReady}
+          inert={!chartReady}
+        >
+          <div className="chart-caption" style={{ opacity: chartChromeReveal }}>
+            <span>
+              板块主力净流向 <em>／ 亿 元</em>
+            </span>
+            <div className="flow-legend">
+              <span className="positive">
+                <i />
+                流入
+              </span>
+              <span className="negative">
+                <i />
+                流出
+              </span>
+            </div>
+          </div>
+          <div
+            className={`chart-canvas${playback.chartProgress === 1 ? ' chart-canvas--finished' : ''}`}
+          >
+            <EnergyScene
+              sectors={sectors}
+              session={session}
+              progress={playback.chartProgress}
+              reveal={playback.reducedMotion ? 1 : playback.transition}
+            />
+            {!hasMinuteData && (
+              <div className="empty-session">
+                <span>尚未开始的轨迹</span>
+                <h2>{MODE_LABEL[mode]}暂无分钟数据</h2>
+                <p>
+                  保留全部 {sectors.length} 个板块，不以零值或其他时段替代。
+                  <br />
+                  可先切换时段，或在新行情就绪后重播。
+                </p>
+                <div>
+                  {sectors.map((sector) => (
+                    <span key={sector.code}>{sector.name}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="market-overview"
+          style={{ visibility: overviewVisible ? 'visible' : 'hidden' }}
+          aria-hidden={!overviewVisible}
+          inert={!overviewVisible}
+        >
+          {route.capital ? (
+            <CapitalOverviewPanel
+              points={market.capitalFlow ?? EMPTY_CAPITAL_FLOW}
+              tradingDate={data.tradingDate}
+              mode={mode}
+              elapsed={playback.elapsed}
+              reducedMotion={playback.reducedMotion}
+            />
+          ) : (
+            <MarketOverviewPanel
+              quotes={market.quotes}
+              tradingDate={data.tradingDate}
+              mode={mode}
+              elapsed={playback.elapsed}
+              reducedMotion={playback.reducedMotion}
+            />
+          )}
+        </div>
       </section>
-      <footer className="chart-disclaimer">
-        <p>以上内容仅供参考，不构成任何投资建议</p>
+
+      <footer className="broadcast-footer">
+        <div className="transport">
+          <button
+            className="play-button"
+            type="button"
+            disabled={!hasMinuteData && !pending}
+            onClick={togglePlayback}
+            aria-label={
+              playback.running
+                ? '暂停回放'
+                : playback.phase === 'complete'
+                  ? '重新播放'
+                  : '继续回放'
+            }
+          >
+            <Icon name={playback.running ? 'pause' : 'play'} />
+            <span>
+              {playback.running
+                ? '暂停'
+                : playback.phase === 'complete'
+                  ? '播放'
+                  : '继续'}
+            </span>
+          </button>
+          <button className="transport-button" type="button" onClick={replay}>
+            <Icon name="replay" />
+            <span>重播</span>
+          </button>
+          <button
+            className="record-button"
+            type="button"
+            onClick={toggleRecording}
+            aria-pressed={recording}
+          >
+            <Icon name={recording ? 'exit' : 'record'} />
+            <span>{recording ? '退出录屏' : '录屏模式'}</span>
+          </button>
+          <button
+            className="detail-button"
+            ref={detailTriggerRef}
+            type="button"
+            onClick={openDetails}
+          >
+            数据说明
+          </button>
+        </div>
+        {pending && (
+          <p className="refresh-notice" role="status">
+            新行情已就绪 · 重播更新
+          </p>
+        )}
+        {warning && <p className="refresh-warning">{warning}</p>}
       </footer>
+      <p className="risk-disclaimer">理财有风险，投资需谨慎</p>
+      {recording && (
+        <button
+          className="recording-exit"
+          type="button"
+          onClick={toggleRecording}
+          aria-label="退出录屏模式"
+        >
+          <Icon name="exit" />
+        </button>
+      )}
+      {details && (
+        <dialog
+          open
+          className="data-dialog"
+          aria-labelledby="data-heading"
+          onCancel={(event) => {
+            event.preventDefault()
+            closeDetails()
+          }}
+          ref={(element) => {
+            dialogRef.current = element
+            if (element && !element.matches(':modal')) {
+              element.close()
+              element.showModal()
+            }
+          }}
+        >
+          <h2 id="data-heading">关于这份资金图</h2>
+          <p>
+            板块累计资金来自腾讯。分钟轨迹沿用现有价格、成交量估算与本地资金快照校准，不代表逐分钟官方成交明细；概念板块可能重叠，不能相加作为全市场资金。
+          </p>
+          <p>
+            市场首页显示上证指数、沪深成交额和涨跌家数。成交额以亿元四舍五入显示；涨跌比例条中，红色为上涨，灰色为平盘，绿色为下跌。指数优先使用东方财富，失败时使用腾讯报价；涨跌家数只取东方财富，两市数据不全时显示“—”，不补零。
+          </p>
+          <p>
+            图中金额为所选时段资金轨迹；上午、下午从时段起点归零。当前数据日：
+            {data.tradingDate}，最后可用分钟：
+            {hasMinuteData ? timeline.at(-1) : '暂无数据'}。
+          </p>
+          <p>
+            首页仅使用同一交易日的本地时段快照：上午路径读取 11:30 午盘，下午及全天路径读取 15:00 收盘。未采集到的数据留空，不用之后的实时行情补填。
+          </p>
+          {route.capital && <p>
+            横条以零为中线，向右为净流入，向左为净流出，四档共用同一比例尺。
+            四项资金展示东方财富接口的超大单、大单、中单、小单净流入，合并沪深两市相同交易日、相同分钟的对应字段，金额由元换算为亿元。
+            这四项按订单规模分类，不代表机构、大户或散户账户身份；不将接口主力字段重复作为第五档相加。
+            龙虎榜机构交易只覆盖上榜股票和披露席位，不作为全市场机构资金填入此处。
+            使用时段截止前最后一个沪深共同分钟，实际数据时间以横条上方的时点为准。
+            日期不符、单边缺失或字段缺失均显示“—”。
+          </p>}
+          <p>仅供信息参考，不构成任何投资建议。</p>
+          <details>
+            <summary>查看 {sectors.length} 个板块数据</summary>
+            <div className="data-table-wrap">
+              <table>
+                <caption>所选时段终值（不是全日累计值）</caption>
+                <thead>
+                  <tr>
+                    <th>板块</th>
+                    <th>时段终值</th>
+                    <th>全日累计</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sectors.map((sector) => (
+                    <tr key={sector.code}>
+                      <th>{sector.name}</th>
+                      <td>
+                        {sector.minuteFlow.length
+                          ? formatAmount(sector.minuteFlow.at(-1)!.value)
+                          : '暂无数据'}
+                      </td>
+                      <td>{formatAmount(sector.netInflow)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <button
+            className="dialog-close"
+            type="button"
+            onClick={closeDetails}
+            autoFocus
+          >
+            明白了
+          </button>
+        </dialog>
+      )}
     </main>
   )
 }

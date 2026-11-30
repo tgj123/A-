@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { makeTicks, MAX_VISIBLE_SECTORS } from './EnergyScene'
+import { Vector3 } from 'three'
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
+import { makeTicks, MAX_VISIBLE_SECTORS, updateCurveReveal } from './EnergyScene'
 
 describe('makeTicks', () => {
   it('ALL 模式只显示三个间距清晰的关键时间刻度', () => {
@@ -18,7 +20,32 @@ describe('makeTicks', () => {
     ])
   })
 
-  it('AM 和 ALL 都允许显示超过 24 个板块', () => {
-    expect(MAX_VISIBLE_SECTORS).toBe(28)
+  it('折线图请求最多 32 个板块', () => {
+    expect(MAX_VISIBLE_SECTORS).toBe(32)
+  })
+})
+
+describe('updateCurveReveal', () => {
+  it('跳帧和回退时恢复上一条被截短的线段，收盘时保留完整数据', () => {
+    const points = [0, 1, 2, 3].map((x) => new Vector3(x, x * 2, 0))
+    const geometry = new LineGeometry().setPositions(points.flatMap((point) => point.toArray()))
+    const ends = geometry.getAttribute('instanceEnd')
+    let partial = updateCurveReveal(geometry, points, -1, 0, new Vector3(.5, 1, 0))
+    expect(geometry.instanceCount).toBe(1)
+    expect(ends.getX(0)).toBe(.5)
+
+    partial = updateCurveReveal(geometry, points, partial, 2, new Vector3(2.5, 5, 0))
+    expect(geometry.instanceCount).toBe(3)
+    expect(ends.getX(0)).toBe(1)
+    expect(ends.getX(2)).toBe(2.5)
+
+    partial = updateCurveReveal(geometry, points, partial, 0, new Vector3(.25, .5, 0))
+    expect(geometry.instanceCount).toBe(1)
+    expect(ends.getX(2)).toBe(3)
+
+    expect(updateCurveReveal(geometry, points, partial, 3, points[3])).toBe(-1)
+    expect(geometry.instanceCount).toBe(3)
+    expect(ends.getX(0)).toBe(1)
+    expect(ends.getX(2)).toBe(3)
   })
 })
