@@ -28,13 +28,16 @@ export function OpeningBrief({
     const context = gsap.context(() => {
       const pieces = root.current!.querySelectorAll('[data-enter]')
       const seconds = PLAYBACK.entrance / 1000
-      const duration = seconds * 0.65
+      const duration = seconds * 0.55
       const timeline = gsap.timeline({ paused: true })
-      timeline.fromTo(pieces, { opacity: 0, y: 16 }, {
+      timeline.fromTo(pieces, { opacity: 0, y: 14 }, {
         opacity: 1, y: 0, duration,
         stagger: (seconds - duration) / Math.max(1, pieces.length - 1),
-        ease: 'power3.out',
+        ease: 'power2.out',
       }, 0)
+      // Child motion shares the same seekable clock as the parent and exit animation.
+      timeline.fromTo('[data-enter-side="left"]', { x: -12 }, { x: 0, duration: seconds * 0.55, ease: 'power2.out' }, seconds * 0.2)
+      timeline.fromTo('[data-enter-side="right"]', { x: 12 }, { x: 0, duration: seconds * 0.55, ease: 'power2.out' }, seconds * 0.2)
       timeline.to(pieces, {
         opacity: 0, y: -18, duration: 0.36, stagger: 0.035, ease: 'power2.in',
       }, PLAYBACK.overview / 1000)

@@ -365,6 +365,7 @@ export function App() {
           ) : (
             <MarketOverviewPanel
               quotes={market.quotes}
+              previousTurnover={market.previousTurnover}
               tradingDate={data.tradingDate}
               mode={mode}
               elapsed={playback.elapsed}

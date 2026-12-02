@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { CHART_START, getPlaybackFrame, PLAYBACK, TOTAL_DURATION, TRANSITION_END } from './playbackModel'
 
 describe('one presentation clock', () => {
+  it('allows a measured entrance and enough reading time for the opening card', () => {
+    expect(PLAYBACK.entrance).toBeGreaterThanOrEqual(1400)
+    expect(PLAYBACK.overviewHold).toBeGreaterThanOrEqual(1800)
+  })
   it('derives the handoff from the editable entrance and reading hold settings', () => {
     expect(PLAYBACK.entrance).toBeGreaterThan(0)
     expect(PLAYBACK.overviewHold).toBeGreaterThanOrEqual(0)

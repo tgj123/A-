@@ -23,6 +23,7 @@ export interface CapitalSnapshot {
 }
 export interface MarketOverview {
   quotes: IndexQuote[]
+  previousTurnover?: { date: string; turnover: number } | null
   capitalFlow?: CapitalSnapshot[]
   mainFlow: { value: number; date: string; time: string } | null
 }
@@ -222,7 +223,7 @@ export async function loadMarketOverview(
 ): Promise<MarketOverview> {
   const query = new URLSearchParams({ date, session })
   const response = await fetch(`/market-overview-api/snapshot?${query}`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
   })
   if (!response.ok) throw new Error(`市场概览快照请求失败：${response.status}`)
   const snapshot = await response.json() as {
@@ -231,6 +232,7 @@ export async function loadMarketOverview(
     quoteRows?: unknown
     tencentQuotes?: unknown
     capitalSeries?: unknown
+    previousTurnover?: { date?: unknown; turnover?: unknown } | null
   } | null
   if (snapshot?.date !== date || snapshot.session !== session) return { quotes: [], mainFlow: null }
 
@@ -247,5 +249,9 @@ export async function loadMarketOverview(
       typeof row === 'string' && row.startsWith(`${date} `) && row.slice(11, 16) <= cutoff,
     ) : [],
   ) : []
-  return { quotes, capitalFlow: parseCapitalFlow(series), mainFlow: parseMainFlow(series) }
+  const previous = snapshot.previousTurnover
+  const previousAmount = finite(previous?.turnover)
+  const previousTurnover = typeof previous?.date === 'string' && previous.date < date && previousAmount !== null && previousAmount > 0
+    ? { date: previous.date, turnover: previousAmount } : null
+  return { quotes, previousTurnover, capitalFlow: parseCapitalFlow(series), mainFlow: parseMainFlow(series) }
 }

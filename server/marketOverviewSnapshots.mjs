@@ -156,16 +156,63 @@ export function createSnapshotStore({ dir = snapshotDir, log = console, getUpstr
   return { read, tick }
 }
 
-export function marketOverviewSnapshots(options) {
+// Minute turnover is incremental; sum only the preceding trading day's matching session.
+export function previousTurnoverFromTrends(series, date, cutoff) {
+  if (series.length !== 2) return null
+  const days = series.map(rows => [...new Set(rows.map(row => row.slice(0, 10)).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day) && day < date))].sort().at(-1))
+  if (!days[0] || days[0] !== days[1] || !series.every(rows => rows.some(row => row.startsWith(`${date} `)))) return null
+  const previousDate = days[0]
+  const parsed = series.map(rows => {
+    const points = new Map()
+    for (const row of rows) {
+      if (typeof row !== 'string' || !row.startsWith(`${previousDate} `)) continue
+      const [stamp, , , , , , raw] = row.split(',')
+      const time = stamp.slice(11)
+      if (!/^(?:09|10|11|13|14|15):[0-5]\d$/.test(time) || time > cutoff) continue
+      if (!raw?.trim() || points.has(time)) return null
+      const amount = Number(raw)
+      if (!Number.isFinite(amount) || amount < 0) return null
+      points.set(time, amount)
+    }
+    return points.has(cutoff) ? points : null
+  })
+  const [shanghai, shenzhen] = parsed
+  if (!shanghai || !shenzhen || shanghai.size !== shenzhen.size || [...shanghai.keys()].some(time => !shenzhen.has(time))) return null
+  const turnover = [...shanghai.values(), ...shenzhen.values()].reduce((sum, amount) => sum + amount, 0)
+  return turnover > 0 && Number.isFinite(turnover) ? { date: previousDate, turnover } : null
+}
+
+export function marketOverviewSnapshots(options = {}) {
   function configure(server) {
     const store = createSnapshotStore(options)
+    const comparisons = new Map()
+    async function previousTurnover(date, session) {
+      const key = `${date}-${session}`
+      if (comparisons.has(key)) return comparisons.get(key)
+      try {
+        const getUpstream = options.getUpstream ?? request
+        const series = await Promise.all(exchangeIds.map(async secid => {
+          const url = `https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6,f7,f8&fields2=f51,f52,f53,f54,f55,f56,f57,f58&ndays=5&iscr=0`
+          const payload = JSON.parse((await getUpstream(url, { agent: quoteAgent, headers: eastmoneyHeaders })).toString('utf8'))
+          return Array.isArray(payload?.data?.trends) ? payload.data.trends : []
+        }))
+        const result = previousTurnoverFromTrends(series, date, session === 'midday' ? '11:30' : '15:00')
+        if (result) comparisons.set(key, result)
+        return result
+      } catch {
+        return null
+      }
+    }
     server.middlewares.use(endpoint, async (req, res, next) => {
       if (req.method !== 'GET') return next()
       const params = new URL(req.url, 'http://localhost').searchParams
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
       try {
-        res.end(JSON.stringify(await store.read(params.get('date'), params.get('session'))))
+        const date = params.get('date'), session = params.get('session')
+        const snapshot = await store.read(date, session)
+        const previous = snapshot ? await previousTurnover(date, session) : null
+        res.end(JSON.stringify(snapshot ? { ...snapshot, previousTurnover: previous } : null))
       } catch (error) {
         console.warn('[market-overview] failed to read snapshot:', error.message)
         res.statusCode = 503

@@ -4,26 +4,38 @@ import { direction, OpeningBrief, signed, type OpeningBriefProps } from './Openi
 const integer = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 const count = (value: number | null) => value == null ? '—' : integer.format(value)
 
-export function MarketOverviewPanel({ quotes, ...brief }: OpeningBriefProps & { quotes: IndexQuote[] }) {
+export function MarketOverviewPanel({ quotes, previousTurnover, ...brief }: OpeningBriefProps & { quotes: IndexQuote[]; previousTurnover?: { date: string; turnover: number } | null }) {
   const shanghai = quotes.find((quote) => quote.code === '000001' && quote.date === brief.tradingDate)
   const totals = getOverviewTotals(quotes, brief.tradingDate)
   const breadth = getBreadthSegments(totals)
   const change = shanghai?.change
   const points = shanghai?.value
+  const turnoverChange = totals.turnover != null && previousTurnover && previousTurnover.turnover > 0
+    ? totals.turnover - previousTurnover.turnover : null
 
   return (
     <OpeningBrief {...brief}>
       <section className="opening-lead" aria-labelledby="opening-index" data-enter>
-        <h2 id="opening-index">上证指数</h2>
-        <strong className={`opening-change ${direction(change)}`} aria-label="上证指数涨跌幅">
-          {change == null ? '—' : <>{signed(change)}<small>%</small></>}
-        </strong>
-        {points != null && <p>{points.toFixed(2)} 点</p>}
+        <div className="opening-index-value" data-enter-side="left">
+          <h2 id="opening-index">上证指数</h2>
+          <p>{points == null ? '—' : <>{points.toFixed(2)} <small>点</small></>}</p>
+        </div>
+        <div className="opening-index-change" data-enter-side="right">
+          <span>涨跌幅</span>
+          <strong className={`opening-change ${direction(change)}`} aria-label="上证指数涨跌幅">
+            {change == null ? '—' : <>{signed(change)}<small>%</small></>}
+          </strong>
+        </div>
       </section>
       <section className="opening-market-stats" aria-label="沪深成交与涨跌家数" data-enter>
         <div className="opening-turnover">
-          <span>沪深成交额</span>
-          <strong>{totals.turnover == null ? '—' : <>{integer.format(totals.turnover / 1e8)}<small>亿</small></>}</strong>
+          <div className="opening-turnover-heading"><span>沪深成交额</span></div>
+          <div className="opening-turnover-value">
+            <strong>{totals.turnover == null ? '—' : <>{integer.format(totals.turnover / 1e8)}<small>亿</small></>}</strong>
+            <span className={`opening-volume ${turnoverChange == null || turnoverChange === 0 ? '' : turnoverChange > 0 ? 'positive' : 'negative'}`}>
+              （{turnoverChange == null ? '对比暂无' : turnoverChange === 0 ? '持平' : `${turnoverChange > 0 ? '放量' : '缩量'} ${integer.format(Math.abs(turnoverChange) / 1e8)}亿`}）
+            </span>
+          </div>
         </div>
         <div className="opening-breadth">
           <div className="opening-breadth-labels">

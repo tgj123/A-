@@ -1,9 +1,48 @@
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore, getCaptureSlot, marketOverviewSnapshots } from './marketOverviewSnapshots.mjs'
+
+it('compares the two exchanges against the preceding trading day at the same cutoff', async () => {
+  const { previousTurnoverFromTrends } = await import('./marketOverviewSnapshots.mjs')
+  const rows = [
+    ['2026-11-27 11:30,1,1,1,1,10,120', '2026-11-30 11:30,1,1,1,1,10,180'],
+    ['2026-11-27 11:30,1,1,1,1,10,80', '2026-11-30 11:30,1,1,1,1,10,100'],
+  ]
+  expect(previousTurnoverFromTrends(rows, '2026-11-30', '11:30')).toEqual({ date: '2026-11-27', turnover: 200 })
+  expect(previousTurnoverFromTrends([rows[0], []], '2026-11-30', '11:30')).toBeNull()
+})
+
+describe('previous session turnover', () => {
+  const row = (date, time, amount) => `${date} ${time},1,1,1,1,10,${amount}`
+  const series = (second = 1) => [
+    [row('2026-11-27', '09:30', 100), row('2026-11-27', '11:30', 200), row('2026-11-27', '13:00', 300), row('2026-11-27', '15:00', 400), row('2026-11-30', '09:30', 1)],
+    [row('2026-11-27', '09:30', 10), row('2026-11-27', '11:30', 20), row('2026-11-27', '13:00', 30), row('2026-11-27', '15:00', 40), row('2026-11-30', '09:30', second)],
+  ]
+  it.each([['11:30', 330], ['15:00', 1100]])('uses the previous Friday through %s for Monday', async (cutoff, turnover) => {
+    const { previousTurnoverFromTrends } = await import('./marketOverviewSnapshots.mjs')
+    expect(previousTurnoverFromTrends(series(), '2026-11-30', cutoff)).toEqual({ date: '2026-11-27', turnover })
+  })
+  it('compares Tuesday December 1 with Monday November 30', async () => {
+    const { previousTurnoverFromTrends } = await import('./marketOverviewSnapshots.mjs')
+    const rows = [100, 200].map(amount => [row('2026-11-27', '11:30', 1), row('2026-11-30', '11:30', amount), row('2026-12-01', '11:30', 1)])
+    expect(previousTurnoverFromTrends(rows, '2026-12-01', '11:30')).toEqual({ date: '2026-11-30', turnover: 300 })
+  })
+  it('rejects missing and malformed minute amounts rather than treating them as zero', async () => {
+    const { previousTurnoverFromTrends } = await import('./marketOverviewSnapshots.mjs')
+    const rows = series()
+    rows[0][0] = row('2026-11-27', '09:30', '')
+    expect(previousTurnoverFromTrends(rows, '2026-11-30', '11:30')).toBeNull()
+  })
+  it('rejects a partial session when one exchange lacks a minute', async () => {
+    const { previousTurnoverFromTrends } = await import('./marketOverviewSnapshots.mjs')
+    const rows = series()
+    rows[1].shift()
+    expect(previousTurnoverFromTrends(rows, '2026-11-30', '11:30')).toBeNull()
+  })
+})
 
 const day = '2026-11-30'
 const at = (time, date = day) => new Date(`${date}T${time}+08:00`)
@@ -94,6 +133,26 @@ it('stores matching Tencent quotes when Eastmoney quotes fail, independently of 
   const store = createSnapshotStore({ dir, log, getUpstream })
   await store.tick(at('11:31:00'))
   expect(await store.read(day, 'midday')).toMatchObject({ quoteRows: [], tencentQuotes: fallback.slice(0, -1), capitalSeries: [[capital('11:30')], [capital('11:30')]] })
+})
+
+it.each([['midday', 330], ['close', 1100]])('attaches previous trading day %s turnover to the snapshot response', async (session, turnover) => {
+  vi.useFakeTimers()
+  vi.setSystemTime(at('17:00:00'))
+  await writeFile(join(dir, `${day}-${session}.json`), JSON.stringify({ date: day, session, quoteRows: [] }))
+  const getUpstream = vi.fn(async url => {
+    const scale = url.includes('1.000001') ? 10 : 1
+    const trends = ['09:30', '11:30', '13:00', '15:00'].map((time, index) => `2026-11-27 ${time},1,1,1,1,1,${(index + 1) * 10 * scale}`)
+    trends.push('2026-11-30 09:30,1,1,1,1,1,1')
+    return json({ data: { trends } })
+  })
+  const httpServer = new EventEmitter(), use = vi.fn()
+  try {
+    marketOverviewSnapshots({ dir, log, getUpstream }).configureServer({ middlewares: { use }, httpServer })
+    const handler = use.mock.calls[0][1], res = { setHeader: vi.fn(), end: vi.fn() }
+    await handler({ method: 'GET', url: `/?date=${day}&session=${session}` }, res)
+    expect(JSON.parse(res.end.mock.calls[0][0])).toMatchObject({ date: day, session, previousTurnover: { date: '2026-11-27', turnover } })
+    expect(getUpstream).toHaveBeenCalledTimes(2)
+  } finally { httpServer.emit('close') }
 })
 
 it('serves disk reads without contacting upstream or backfilling after the window', async () => {
