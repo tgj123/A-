@@ -16,3 +16,14 @@ export function getCapitalReadings(snapshot: CapitalSnapshot | null) {
     }
   })
 }
+
+/** Select one real order-size reading for the opening, without inventing missing amounts. */
+export function selectCapitalHighlight(readings: ReturnType<typeof getCapitalReadings>) {
+  let best: ((typeof readings)[number] & { value: number }) | null = null
+  for (const reading of readings) {
+    if (reading.value != null && (best == null || Math.abs(reading.value) > Math.abs(best.value))) {
+      best = { ...reading, value: reading.value }
+    }
+  }
+  return best
+}

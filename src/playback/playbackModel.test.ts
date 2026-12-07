@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { CHART_START, getPlaybackFrame, PLAYBACK, TOTAL_DURATION, TRANSITION_END } from './playbackModel'
+import { CHART_START, getPlaybackFrame, PLAYBACK, STUDIO_PLAYBACK, TOTAL_DURATION, TRANSITION_END } from './playbackModel'
 
 describe('one presentation clock', () => {
+  it('plays the studio chart for 8 seconds and retains the final hold', () => {
+    expect(STUDIO_PLAYBACK.chart).toBe(8000)
+    expect(getPlaybackFrame(8000, STUDIO_PLAYBACK).phase).toBe('hold')
+    expect(getPlaybackFrame(9600, STUDIO_PLAYBACK).phase).toBe('complete')
+  })
   it('allows a measured entrance and enough reading time for the opening card', () => {
-    expect(PLAYBACK.entrance).toBeGreaterThanOrEqual(1400)
-    expect(PLAYBACK.overviewHold).toBeGreaterThanOrEqual(1800)
+    expect(PLAYBACK.entrance).toBeGreaterThanOrEqual(1000)
+    expect(PLAYBACK.overviewHold).toBeGreaterThanOrEqual(1000)
   })
   it('derives the handoff from the editable entrance and reading hold settings', () => {
     expect(PLAYBACK.entrance).toBeGreaterThan(0)

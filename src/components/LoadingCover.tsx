@@ -2,6 +2,7 @@ import type { ViewMode } from '../playback/presentationRoute'
 import { getReportEdition } from '../utils/reportEdition'
 
 interface LoadingCoverProps {
+  studio?: boolean
   mode: ViewMode
   tradingDate?: string
   error: string
@@ -12,11 +13,11 @@ interface LoadingCoverProps {
 }
 
 /** Static from the first paint, so a slow request never leaves a blank cover. */
-export function LoadingCover({ mode, tradingDate, error, pinned, recording, onRetry, onPlay }: LoadingCoverProps) {
+export function LoadingCover({ studio, mode, tradingDate, error, pinned, recording, onRetry, onPlay }: LoadingCoverProps) {
   const edition = getReportEdition(mode, tradingDate)
   const ready = Boolean(tradingDate)
   return (
-    <main className={`broadcast edition-cover${recording ? ' edition-cover--clean' : ''}`} aria-label="资金流向封面">
+    <main className={`broadcast edition-cover${studio ? ' broadcast--studio' : ''}${studio && recording ? ' broadcast--recording' : ''}${recording ? ' edition-cover--clean' : ''}`} aria-label="资金流向封面">
       <header className="cover-masthead">
         <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
         <span>主力资金流向</span>
@@ -34,9 +35,9 @@ export function LoadingCover({ mode, tradingDate, error, pinned, recording, onRe
           <span>资金流向</span>
         </h1>
         <div className="cover-caption"><span aria-hidden="true" />看清板块资金的每一步</div>
-        <div className="cover-index" aria-hidden="true">
+        {!studio && <div className="cover-index" aria-hidden="true">
           <span>板块资金</span><span>分时轨迹</span>
-        </div>
+        </div>}
       </section>
 
       <footer className="cover-footer">

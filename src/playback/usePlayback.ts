@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clamp, getPlaybackFrame, TOTAL_DURATION } from './playbackModel'
+import { clamp, getPlaybackBoundaries, getPlaybackFrame, getStudioChartProgress, PLAYBACK, STUDIO_PLAYBACK } from './playbackModel'
 
 /** One monotonic clock drives the entire presentation, including every sector. */
-export function usePlayback(ready: boolean) {
+export function usePlayback(ready: boolean, studio = false) {
+  const timing = studio ? STUDIO_PLAYBACK : PLAYBACK
+  const { duration } = getPlaybackBoundaries(timing)
   const [elapsed, setElapsed] = useState(0)
   const [running, setRunning] = useState(true)
   const [hidden, setHidden] = useState(document.hidden)
@@ -15,10 +17,10 @@ export function usePlayback(ready: boolean) {
   const seek = useCallback((time: number) => {
     // Invalidate already-queued frames immediately, before React effect cleanup.
     clockVersion.current++
-    elapsedRef.current = clamp(time, 0, TOTAL_DURATION)
+    elapsedRef.current = clamp(time, 0, duration)
     setElapsed(elapsedRef.current)
     setSeekVersion((value) => value + 1)
-  }, [])
+  }, [duration])
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
     const motion = () => setReducedMotion(media.matches)
@@ -33,40 +35,42 @@ export function usePlayback(ready: boolean) {
   // Reduced-motion users see the finished data; manual playback remains available.
   useEffect(() => {
     if (ready && reducedMotion) {
-      seek(TOTAL_DURATION)
+      seek(duration)
       setRunning(false)
     }
-  }, [ready, reducedMotion, seek])
+  }, [ready, reducedMotion, seek, duration])
   useEffect(() => {
-    if (!ready || !running || hidden || elapsedRef.current >= TOTAL_DURATION)
+    if (!ready || !running || hidden || elapsedRef.current >= duration)
       return
     const version = clockVersion.current
     let frame = 0
     const origin = performance.now() - elapsedRef.current
     const tick = (now: number) => {
       if (version !== clockVersion.current) return
-      const next = clamp(now - origin, elapsedRef.current, TOTAL_DURATION)
+      const next = clamp(now - origin, elapsedRef.current, duration)
       // 不用毫秒阈值跳帧，否则刷新间隔的微小波动会造成节奏不均。
       elapsedRef.current = next
       setElapsed(next)
-      if (next < TOTAL_DURATION) frame = requestAnimationFrame(tick)
+      if (next < duration) frame = requestAnimationFrame(tick)
       else setRunning(false)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [ready, running, hidden, seekVersion])
+  }, [ready, running, hidden, seekVersion, duration])
   const restart = useCallback(() => {
     seek(0)
     setRunning(true)
   }, [seek])
   const toggle = useCallback(() => {
-    if (elapsedRef.current >= TOTAL_DURATION) {
+    if (elapsedRef.current >= duration) {
       seek(0)
       setRunning(true)
     } else setRunning((value) => !value)
-  }, [seek])
+  }, [seek, duration])
+  const frame = getPlaybackFrame(elapsed, timing)
   return {
-    ...getPlaybackFrame(elapsed),
+    ...frame,
+    chartProgress: studio ? getStudioChartProgress(frame.chartProgress) : frame.chartProgress,
     running,
     reducedMotion,
     seek,

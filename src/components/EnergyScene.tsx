@@ -8,12 +8,17 @@ import { formatAmount } from '../utils/format'
 import { getFlowLineStyle } from './flowLineStyle'
 import { getFlowLabelCenterPercent, getFlowLabelHeightPercent, getFlowLabelPosition } from './flowLabelLayout'
 import { buildChartTimeline, sampleSeries } from '../playback/chartModel'
+import { getFlowConnectorOpacity, getFlowLabelReveal, getFlowPixelRatio } from './flowPresentation'
+import { clamp } from '../playback/playbackModel'
 
 interface EnergySceneProps {
   sectors: SectorFlow[]
   session: SessionKey
   progress: number
   reveal: number
+  recording: boolean
+  studio?: boolean
+  reducedMotion: boolean
 }
 interface FlowVisual {
   sector: SectorFlow
@@ -27,18 +32,22 @@ interface FlowVisual {
   value: number
   positive: boolean
   labelY: number
+  rank: number
+  labelOpacity: number
   partialSegment: number
   amountText: string
-  labelTransform: string
+  labelPlacement: string
 }
 const RED = new THREE.Color('#ff7780')
 const GREEN = new THREE.Color('#54f1c2')
+// Studio chart strokes stay softer than the separate HTML amount colors.
+const STUDIO_RED = new THREE.Color('#c85c71')
+const STUDIO_GREEN = new THREE.Color('#398975')
 const LEFT = -5,
   RIGHT = 5,
   TOP = 8.25,
   BOTTOM = -8.1
 export const MAX_VISIBLE_SECTORS = 32
-const CONNECTOR_OPACITY = 0.58
 
 export function makeTicks(
   session: SessionKey,
@@ -100,14 +109,17 @@ export function EnergyScene({
   session,
   progress,
   reveal,
+  recording,
+  reducedMotion,
+  studio = false,
 }: EnergySceneProps) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const drawRef = useRef<(value: number) => void>(() => undefined)
+  const drawRef = useRef<() => void>(() => undefined)
   const progressRef = useRef(progress)
-  const axisRef = useRef<HTMLDivElement | null>(null)
-  const labelsRef = useRef<HTMLDivElement | null>(null)
+  const revealRef = useRef(reveal)
   const [failed, setFailed] = useState(false)
   progressRef.current = progress
+  revealRef.current = reveal
 
   useEffect(() => {
     const host = hostRef.current
@@ -124,9 +136,10 @@ export function EnergyScene({
       return
     }
     setFailed(false)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
-    renderer.setClearColor('#0d1117', 0)
+    renderer.setClearColor(studio ? '#ffffff' : '#0d1117', 0)
+    const red = studio ? STUDIO_RED : RED
+    const green = studio ? STUDIO_GREEN : GREEN
     host.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
     const camera = new THREE.OrthographicCamera(
@@ -140,15 +153,20 @@ export function EnergyScene({
     camera.position.z = 8
     const labelLayer = document.createElement('div')
     labelLayer.className = 'flow-label-layer'
-    labelsRef.current = labelLayer
     // The accessible table below provides stable data instead of live rank announcements.
     labelLayer.setAttribute('aria-hidden', 'true')
     host.appendChild(labelLayer)
     const axisLayer = document.createElement('div')
     axisLayer.className = 'flow-axis-layer'
-    axisRef.current = axisLayer
     axisLayer.setAttribute('aria-hidden', 'true')
     host.appendChild(axisLayer)
+    const cursor = studio && !reducedMotion ? document.createElement('div') : null
+    if (cursor) {
+      cursor.className = 'studio-playhead'
+      cursor.setAttribute('aria-hidden', 'true')
+      // Keep one isolated motion layer underneath the labels, not over the data text.
+      host.insertBefore(cursor, labelLayer)
+    }
     const ranked = [...sectors]
       .filter((item) => item.minuteFlow.length > 0)
       .sort((a, b) => b.netInflow - a.netInflow)
@@ -171,15 +189,16 @@ export function EnergyScene({
     )
     const plotTop = 7.25,
       plotBottom = -6.95,
-      chartLeft = -3.7,
+      chartLeft = studio ? -3.61 : -3.7,
       // 回收一点走势宽度，给末端到右侧标签之间的连线留出空间。
-      chartRight = -0.35
+      chartRight = studio ? 0.06 : recording ? -0.03 : -0.35
+    const labelLeft = studio ? .548 : recording ? .55 : .57
     const toY = (value: number) =>
       plotBottom +
       ((value / 1e8 + negativeMaxYi) / (positiveMaxYi + negativeMaxYi)) *
         (plotTop - plotBottom)
     const gridMaterial = new THREE.LineBasicMaterial({
-      color: '#8192a4',
+      color: studio ? '#556d8c' : '#8192a4',
       transparent: true,
       opacity: 0.12,
     })
@@ -195,11 +214,11 @@ export function EnergyScene({
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(chartLeft, toY(value * 1e8), -0.2),
-          new THREE.Vector3(4.8, toY(value * 1e8), -0.2),
+          new THREE.Vector3(studio ? chartRight : 4.8, toY(value * 1e8), -0.2),
         ]),
         value === 0
           ? new THREE.LineBasicMaterial({
-              color: '#9cabbc',
+              color: studio ? '#8496b2' : '#9cabbc',
               transparent: true,
               opacity: 0.35,
             })
@@ -210,6 +229,10 @@ export function EnergyScene({
     })
     const percentX = (x: number) => ((x - LEFT) / (RIGHT - LEFT)) * 100
     const percentY = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * 100
+    if (cursor) {
+      cursor.style.top = `${percentY(plotTop)}%`
+      cursor.style.height = `${percentY(plotBottom) - percentY(plotTop)}%`
+    }
     yValues.forEach((value) => {
       const tick = document.createElement('span')
       tick.className = `y-axis-tick${value === 0 ? ' zero-tick' : ''}`
@@ -259,27 +282,27 @@ export function EnergyScene({
         points.flatMap((point) => [point.x, point.y, point.z]),
       )
       const material = new LineMaterial({
-        color: positive ? RED.getHex() : GREEN.getHex(),
+        color: positive ? red.getHex() : green.getHex(),
         linewidth: style.linewidth,
         transparent: true,
-        opacity: style.opacity,
+        opacity: studio ? style.opacity * .83 : style.opacity,
       })
       const line = new Line2(geometry, material)
       line.frustumCulled = false
       scene.add(line)
       const marker = new THREE.Mesh(
         new THREE.CircleGeometry(
-          0.036 + Math.sqrt(Math.abs(sector.netInflow) / maxAbs) * 0.018,
+          (studio ? 0.043 : 0.036) + Math.sqrt(Math.abs(sector.netInflow) / maxAbs) * 0.018,
           16,
         ),
-        new THREE.MeshBasicMaterial({ color: positive ? RED : GREEN }),
+        new THREE.MeshBasicMaterial({ color: positive ? red : green }),
       )
       scene.add(marker)
       const connector = new Line2(
         new LineGeometry().setPositions([0, 0, 0, 0, 0, 0]),
         new LineMaterial({
-          color: positive ? RED.getHex() : GREEN.getHex(),
-          linewidth: 0.55,
+          color: positive ? red.getHex() : green.getHex(),
+          linewidth: 0.7,
           transparent: true,
           opacity: 0,
         }),
@@ -289,6 +312,7 @@ export function EnergyScene({
       const label = document.createElement('div')
       label.className = `flow-label ${positive ? 'inflow' : 'outflow'}`
       label.dataset.code = sector.code
+      label.style.opacity = '0'
       const name = document.createElement('strong')
       name.textContent = sector.name
       const amount = document.createElement('span')
@@ -306,9 +330,11 @@ export function EnergyScene({
         positive,
         value: samples[0],
         labelY: 0,
+        rank: 0,
+        labelOpacity: 0,
         partialSegment: -1,
         amountText: '',
-        labelTransform: '',
+        labelPlacement: '',
       }
     })
     let width = 1,
@@ -316,8 +342,17 @@ export function EnergyScene({
       labelHeight = 1,
       lastIndex = -1
     const target = new THREE.Vector3()
-    const draw = (raw: number) => {
-      const p = Math.min(1, Math.max(0, raw))
+    const draw = () => {
+      const p = clamp(progressRef.current)
+      const reveal = revealRef.current
+      const axisOpacity = studio ? '1' : String(clamp(reveal * 2))
+      if (axisLayer.style.opacity !== axisOpacity) axisLayer.style.opacity = axisOpacity
+      if (cursor) {
+        const pixelRatio = Math.max(1, window.devicePixelRatio || 1)
+        const x = width * percentX(chartLeft + p * (chartRight - chartLeft)) / 100
+        cursor.style.transform = `translateX(${Math.round(x * pixelRatio) / pixelRatio}px)`
+        cursor.hidden = p === 1
+      }
       const exact = p * Math.max(timeline.length - 1, 1)
       const index = Math.min(timeline.length - 1, Math.floor(exact))
       const ratio = exact - index
@@ -334,7 +369,7 @@ export function EnergyScene({
         if (positive !== visual.positive) {
           polarityChanged = true
           visual.positive = positive
-          const color = positive ? RED : GREEN
+          const color = positive ? red : green
           ;(visual.line.material as LineMaterial).color.copy(color)
           ;(visual.connector.material as LineMaterial).color.copy(color)
           visual.marker.material.color.copy(color)
@@ -364,7 +399,7 @@ export function EnergyScene({
         )
         ordered.forEach((visual, rank) => {
           visual.labelY = getFlowLabelCenterPercent(rank, ordered.length)
-          visual.label.dataset.rank = String(rank)
+          visual.rank = rank
         })
       }
       visuals.forEach((visual) => {
@@ -374,22 +409,42 @@ export function EnergyScene({
           visual.labelY,
           labelHeight,
           window.devicePixelRatio,
+          labelLeft,
         )
-        const transform = `translate(${position.left}px, ${position.top}px)`
-        if (transform !== visual.labelTransform) {
-          visual.labelTransform = transform
-          visual.label.style.transform = transform
+        const visibility = reducedMotion ? 1 : getFlowLabelReveal(reveal, visual.rank, visuals.length)
+        const enterOffset = (1 - visibility) * (studio ? 5 : 8)
+        const dpr = Math.max(1, window.devicePixelRatio || 1)
+        const left = position.left + (studio ? Math.round(enterOffset * dpr) / dpr : enterOffset)
+        const placement = `${left}:${position.top}`
+        if (placement !== visual.labelPlacement) {
+          visual.labelPlacement = placement
+          if (studio) {
+            // Keep the text in normal paint instead of on each label's transform layer.
+            visual.label.style.left = `${left}px`
+            visual.label.style.top = `${position.top}px`
+          } else {
+            visual.label.style.transform = `translate(${left}px, ${position.top}px)`
+          }
         }
         target
           .set(
-            (position.left / width) * 2 - 1,
+            (left / width) * 2 - 1,
             (-position.centerY / height) * 2 + 1,
             0,
           )
           .unproject(camera)
-        updateConnector(visual.connector, visual.marker.position, target)
-        ;(visual.connector.material as LineMaterial).opacity =
-          CONNECTOR_OPACITY * Math.min(1, p * 12)
+        if (visibility !== visual.labelOpacity) {
+          visual.labelOpacity = visibility
+          visual.label.style.opacity = String(visibility)
+        }
+        visual.connector.visible = visibility > 0
+        visual.marker.visible = studio || p > 0
+        visual.line.visible = p > 0
+        if (visual.connector.visible) {
+          updateConnector(visual.connector, visual.marker.position, target)
+          ;(visual.connector.material as LineMaterial).opacity = getFlowConnectorOpacity(p, visibility)
+            * (studio ? .42 + .45 * clamp(p * 2) : 1)
+        }
       })
       lastIndex = index
       renderer.render(scene, camera)
@@ -400,6 +455,8 @@ export function EnergyScene({
       width = Math.max(1, host.clientWidth)
       height = Math.max(1, host.clientHeight)
       labelHeight = visuals[0]?.label.offsetHeight || 12
+      const pixelRatio = getFlowPixelRatio(width, window.devicePixelRatio, recording)
+      if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio)
       renderer.setSize(width, height, false)
       visuals.forEach((visual) => {
         ;(visual.line.material as LineMaterial).resolution.set(width, height)
@@ -409,10 +466,11 @@ export function EnergyScene({
         )
         ;(visual.line.material as LineMaterial).linewidth =
           getFlowLineStyle(visual.sector.netInflow, maxAbs).linewidth *
-          Math.max(1, width / 560)
+          (studio ? Math.max(1.05, width / 625) : Math.max(recording ? 1.18 : 1, width / 520))
+        if (studio) (visual.connector.material as LineMaterial).linewidth = Math.max(.75, width / 825)
       })
       lastIndex = -1
-      draw(progressRef.current)
+      draw()
     }
     const observer = new ResizeObserver(resize)
     observer.observe(host)
@@ -434,39 +492,23 @@ export function EnergyScene({
           (grid.material as THREE.Material).dispose()
       })
       gridMaterial.dispose()
+      cursor?.remove()
       labelLayer.remove()
       axisLayer.remove()
       renderer.dispose()
       renderer.forceContextLoss()
       renderer.domElement.remove()
     }
-  }, [sectors, session])
+  }, [sectors, session, recording, reducedMotion, studio])
   useEffect(() => {
-    drawRef.current(progress)
-  }, [progress])
-  useEffect(() => {
-    if (axisRef.current)
-      axisRef.current.style.opacity = String(Math.min(1, reveal * 2))
-    if (labelsRef.current) {
-      // CSS translate stays independent of the connector's positioning transform.
-      const labels = labelsRef.current.children
-      Array.from(labels).forEach((element, index) => {
-        const row = element as HTMLElement
-        const rank = Number(row.dataset.rank ?? index)
-        const start = 0.3 + (rank / Math.max(labels.length - 1, 1)) * 0.3
-        const local = Math.max(0, Math.min(1, (reveal - start) / 0.4))
-        const eased = 1 - Math.pow(1 - local, 3)
-        row.style.opacity = String(eased)
-        row.style.translate = `${(1 - eased) * 8}px 0`
-      })
-    }
-  }, [reveal, sectors, session])
+    drawRef.current()
+  }, [progress, reveal])
   return (
     <div
       className="energy-scene"
       ref={hostRef}
       role="img"
-      aria-label={`${sectors.length}个板块的分钟资金曲线，红色流入，青绿色流出`}
+      aria-label={`${sectors.length}个板块的分钟资金曲线，红色流入，绿色流出`}
     >
       {failed && (
         <p className="scene-error">

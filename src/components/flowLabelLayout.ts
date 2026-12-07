@@ -17,9 +17,10 @@ export function getFlowLabelPosition(
   topPercent: number,
   labelHeight: number,
   pixelRatio: number,
+  leftFraction = 0.57,
 ): { left: number; top: number; centerY: number } {
   const ratio = Math.max(1, pixelRatio || 1)
   const snap = (value: number) => Math.round(value * ratio) / ratio
   const top = snap(Math.max(0, Math.min(height - labelHeight, height * topPercent / 100 - labelHeight / 2)))
-  return { left: snap(width * 0.57), top, centerY: top + labelHeight / 2 }
+  return { left: snap(width * leftFraction), top, centerY: top + labelHeight / 2 }
 }

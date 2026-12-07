@@ -110,6 +110,9 @@ button:disabled {
   justify-content: flex-start;
 }
 .broadcast-heading h1 {
+  justify-self: end;
+  align-self: center;
+  color: #c3cdd8;
   margin: 0;
   font-size: 4cqw;
   font-weight: 650;
@@ -143,7 +146,6 @@ button:disabled {
   inset: 0;
   display: flex;
   flex-direction: column;
-  transform-origin: center 40%;
 }
 .chart-caption {
   display: flex;
@@ -273,7 +275,6 @@ button:disabled {
   inset: 0;
   display: flex;
   flex-direction: column;
-  transform-origin: center 35%;
 }
 .report-edition {
   --edition-accent: #ffe08a;
@@ -326,26 +327,6 @@ button:disabled {
   padding-block: min(4cqw, 2cqh) min(13cqw, 7cqh);
   color: #fff;
   font-variant-numeric: tabular-nums;
-}
-.opening-dateline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2.8cqw;
-}
-.opening-dateline time {
-  font-size: min(9.3cqw, 5.8cqh);
-  font-weight: 700;
-  line-height: 1.3;
-}
-.opening-dateline > span {
-  padding: .8cqw 2.1cqw;
-  border-radius: 1cqw;
-  background: #f6c85c;
-  color: #19140b;
-  font-size: max(11px, min(3.7cqw, 2.7cqh));
-  font-weight: 700;
-  line-height: 1.35;
 }
 .opening-lead,
 .opening-capital { border-top: 1px solid #ffffff26; padding-top: min(5cqw, 3cqh); }
@@ -427,16 +408,34 @@ button:disabled {
 .opening-breadth-bar > span:nth-child(1) { background: var(--red); }
 .opening-breadth-bar > span:nth-child(2) { background: #8290a2; }
 .opening-breadth-bar > span:nth-child(3) { background: var(--green); }
-.opening-capital-heading p { margin-top: min(1.6cqw, 1cqh); }
-.opening-capital-rows { margin: min(4.5cqw, 3cqh) 0 0; border-block: 1px solid #ffffff20; }
-.opening-capital-row { display: grid; grid-template-columns: 20cqw minmax(0, 1fr); align-items: center; gap: 1cqw; padding-block: min(3.9cqw, 2.7cqh); }
-.opening-capital-row + .opening-capital-row { border-top: 1px solid #ffffff14; }
-.opening-capital-row dt { font-size: max(12px, min(4.7cqw, 2.9cqh)); }
-.opening-capital-row dd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 29cqw); align-items: center; gap: 3cqw; margin: 0; }
-.opening-capital-row strong { min-width: 5.8ch; text-align: right; font-size: min(6.2cqw, 4.2cqh); line-height: 1.25; }
-.opening-capital-bar { position: relative; height: max(5px, min(2.3cqw, 1.4cqh)); background: #1c2530; border-radius: .5cqw; }
-.opening-capital-bar::after { position: absolute; content: ''; inset-block: -2px; left: 50%; width: 1px; background: #778498; }
-.opening-capital-bar i { position: absolute; inset-block: 0; background: currentColor; border-radius: .35cqw; }
+/* A portrait editorial opener: one featured number, then three supporting rows. */
+.opening-capital { border-top: 0; padding-top: 0; }
+.opening-capital-heading h2 {
+  font-size: min(8.2cqw, 5.4cqh);
+  line-height: 1.3;
+  font-weight: 700;
+}
+.opening-capital-heading .opening-capital-meta {
+  margin-top: 1.6cqw;
+  color: #c3cdd8;
+  font-size: max(12px, min(3.5cqw, 2.3cqh));
+}
+.opening-capital-highlight {
+  margin-top: min(6cqw, 4cqh);
+  padding-block: min(4cqw, 3cqh);
+  border-block: 1px solid #ffffff30;
+}
+.opening-highlight-label { display: flex; align-items: center; gap: 2cqw; font-size: max(13px, 4.1cqw); font-weight: 650; }
+.opening-highlight-label > span:last-child { color: #d3b977; font-size: .8em; }
+.opening-highlight-value { display: flex; align-items: baseline; gap: 1.5cqw; margin-top: 1cqw; white-space: nowrap; }
+.opening-highlight-value > strong { font-size: min(15.5cqw, 9.2cqh); line-height: 1.18; font-weight: 700; }
+.opening-highlight-value > span { font-size: 4.2cqw; color: #c3cdd8; }
+.opening-capital-rows { margin: 0; }
+.opening-capital-row { display: flex; justify-content: space-between; align-items: baseline; gap: 2cqw; padding-block: min(3.2cqw, 2.5cqh); border-bottom: 1px solid #ffffff18; }
+.opening-capital-row dt { color: #c3cdd8; font-size: max(13px, 4cqw); line-height: 1.5; }
+.opening-capital-row dd { display: flex; align-items: baseline; gap: 1.2cqw; margin: 0; white-space: nowrap; }
+.opening-capital-row strong { font-size: min(6.7cqw, 4.8cqh); line-height: 1.3; font-weight: 700; }
+.opening-capital-row dd > span { color: #c3cdd8; font-size: max(11px, 3.2cqw); }
 .opening-capital-empty { margin-top: min(4.5cqw, 3cqh); padding: 4cqw; background: #161d26; }
 .risk-disclaimer { flex: 0 0 auto; margin: 4.6cqw 0 4.6cqw; text-align: center; font-size: max(9px, 2.35cqw); line-height: 1.5; color: #fff; letter-spacing: .08em; }
 .broadcast-footer {
@@ -518,8 +517,28 @@ button:disabled {
   opacity: 1;
 }
 .broadcast--recording {
-  padding-top: max(min(3vw, 1.688svh), env(safe-area-inset-top));
+  padding-top: max(4.8svh, env(safe-area-inset-top));
+  padding-bottom: max(3.8svh, env(safe-area-inset-bottom));
+  padding-left: min(6vw, 3.4svh);
+  padding-right: min(12vw, 6.75svh);
+  /* Keep the chart backdrop solid and the overlay text high-contrast. */
+  background-image: none;
 }
+.broadcast--recording .report-edition time { font-size: 8.6cqw; }
+.broadcast--recording .chart-caption { font-size: 3.65cqw; }
+.broadcast--recording .chart-caption em,
+.broadcast--recording .flow-legend { font-size: 3.1cqw; }
+.broadcast--recording .flow-label {
+  max-width: calc(45% - 1cqw);
+  gap: 1.2cqw;
+  background: #111922;
+  font-size: min(42px, 3.8cqw, calc(var(--flow-label-height, 3.2cqh) * .79));
+  line-height: 1.28;
+}
+.broadcast--recording .flow-label strong { font-weight: 650; line-height: 1.28; padding-block: .1em; }
+.broadcast--recording .flow-label span { font-weight: 650; }
+.broadcast--recording .risk-disclaimer { margin: 2.8cqw 0 0; color: #c3cdd8; }
+.broadcast--recording .chart-canvas { background: #0d1117; }
 .data-dialog {
   width: min(90vw, 520px);
   max-height: 82svh;
@@ -710,13 +729,13 @@ body:has(.rotation-page) {
       #07090d 65%
     );
   }
-  .broadcast {
+  .broadcast:not(.broadcast--recording) {
     padding-top: min(3.6vw, 2.025svh);
     padding-bottom: min(2.5vw, 1.407svh);
   }
 }
 @media (max-height: 720px) {
-  .broadcast {
+  .broadcast:not(.broadcast--recording) {
     padding-top: max(15px, env(safe-area-inset-top));
     padding-bottom: max(15px, env(safe-area-inset-bottom));
   }

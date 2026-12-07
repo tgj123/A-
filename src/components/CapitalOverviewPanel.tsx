@@ -1,47 +1,43 @@
 import { useMemo } from 'react'
 import { selectCapitalSnapshot, type CapitalSnapshot } from '../data/marketOverview'
-import { getCapitalReadings } from '../data/capitalReadings'
+import { getCapitalReadings, selectCapitalHighlight } from '../data/capitalReadings'
 import { direction, OpeningBrief, signed, type OpeningBriefProps } from './OpeningBrief'
 
 export function CapitalOverviewPanel({ points, ...brief }: OpeningBriefProps & { points: CapitalSnapshot[] }) {
   const { tradingDate, mode } = brief
-  const { snapshot, readings, scale } = useMemo(() => {
+  const { snapshot, readings } = useMemo(() => {
     const snapshot = selectCapitalSnapshot(points, tradingDate, mode === 'am')
     const readings = getCapitalReadings(snapshot)
-    const scale = Math.max(0, ...readings.map(({ value }) => Math.abs(value ?? 0)))
-    return { snapshot, readings, scale }
+    return { snapshot, readings }
   }, [points, tradingDate, mode])
 
+  const highlight = selectCapitalHighlight(readings)
   return (
-    <OpeningBrief {...brief}>
-      <section className="opening-capital" aria-labelledby="opening-capital" data-enter>
-        <div className="opening-capital-heading">
-          <h2 id="opening-capital">订单资金</h2>
-          <p>
-            沪深净流入 · 亿元
+    <OpeningBrief key={highlight?.id ?? 'empty'} {...brief}>
+      <section className="opening-capital" aria-labelledby="opening-capital">
+        <div className="opening-capital-heading" data-enter>
+          <h2 id="opening-capital">今日资金流向</h2>
+          <p className="opening-capital-meta">
+            沪深两市 · 订单净额
             {snapshot && <> · <time dateTime={`${snapshot.date}T${snapshot.time}:00+08:00`}>{snapshot.time}</time></>}
           </p>
         </div>
-        {readings.some(({ value }) => value != null) ? (
-          <dl className="opening-capital-rows" aria-label="四档订单净流入（亿元）">
-            {readings.map(({ id, label, value }) => {
-              const width = value == null || scale === 0 ? 0 : Math.abs(value) / scale * 50
-              const left = (value ?? 0) > 0 ? 50 : 50 - width
-              return (
-                <div className="opening-capital-row" key={id}>
+        {highlight ? (
+          <>
+            <div className="opening-capital-highlight" data-enter data-enter-hero>
+              <div className="opening-highlight-label"><span>{highlight.label}</span><span>{highlight.value < 0 ? '净流出' : highlight.value > 0 ? '净流入' : '净额'}</span></div>
+              <div className="opening-highlight-value"><strong className={direction(highlight.value)}>{signed(highlight.value / 1e8)}</strong><span>亿</span></div>
+            </div>
+            <dl className="opening-capital-rows" aria-label="其他订单净额（亿元）">
+              {readings.filter(({ id }) => id !== highlight.id).map(({ id, label, value }) => (
+                <div className="opening-capital-row" key={id} data-enter>
                   <dt>{label}</dt>
-                  <dd>
-                    <span className="opening-capital-bar" aria-hidden="true">
-                      {width > 0 && <i className={direction(value)}
-                        style={{ width: `${width}%`, left: `${left}%` }} />}
-                    </span>
-                    <strong className={direction(value)}>{value == null ? '—' : signed(value / 1e8)}</strong>
-                  </dd>
+                  <dd><strong className={direction(value)}>{value == null ? '—' : signed(value / 1e8)}</strong>{value != null && <span>亿</span>}</dd>
                 </div>
-              )
-            })}
-          </dl>
-        ) : <p className="opening-note opening-capital-empty">当日订单资金暂无数据</p>}
+              ))}
+            </dl>
+          </>
+        ) : <p className="opening-note opening-capital-empty" data-enter>当日订单资金暂无数据</p>}
       </section>
     </OpeningBrief>
   )

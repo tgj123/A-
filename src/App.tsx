@@ -3,14 +3,16 @@ import { EnergyScene, MAX_VISIBLE_SECTORS } from './components/EnergyScene'
 import { MarketOverviewPanel } from './components/MarketOverviewPanel'
 import { CapitalOverviewPanel } from './components/CapitalOverviewPanel'
 import { LoadingCover } from './components/LoadingCover'
-import { getPresentationRoute, type ViewMode } from './playback/presentationRoute'
+import './studio.css'
+import { getPresentationRoute, isStudioRoute, type ViewMode } from './playback/presentationRoute'
 export type { ViewMode } from './playback/presentationRoute'
 import { loadDailyFlow } from './data/fundFlow'
 import { loadMarketOverview, type MarketOverview, type MarketSession } from './data/marketOverview'
 import { buildChartTimeline } from './playback/chartModel'
 import { usePlayback } from './playback/usePlayback'
-import { clamp } from './playback/playbackModel'
+import { clamp, STUDIO_LABEL_ENTRANCE } from './playback/playbackModel'
 import { formatAmount } from './utils/format'
+import { getReportEdition } from './utils/reportEdition'
 import type { DailyFundFlow, SessionKey } from './types'
 
 const MODE_LABEL = { am: '上午', pm: '下午', all: '全天' }
@@ -71,6 +73,11 @@ function Icon({
   )
 }
 
+function readRoute() {
+  const path = window.location.pathname
+  return { ...getPresentationRoute(path), studio: isStudioRoute(path) }
+}
+
 export function App() {
   const [recording, setRecording] = useState(
     () => new URLSearchParams(window.location.search).get('record') === '1',
@@ -81,8 +88,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<PlaybackSnapshot | null>(null)
   const [error, setError] = useState('')
   const [warning, setWarning] = useState('')
-  const [route, setRoute] = useState(() => getPresentationRoute(window.location.pathname))
-  const mode: ViewMode = route.mode
+  const [route, setRoute] = useState(() => readRoute())
+  const { mode, studio } = route
   const marketSession = mode === 'am' ? 'midday' : 'close'
   const current = snapshot?.session === marketSession ? snapshot : null
   const data = current?.data ?? null
@@ -93,17 +100,12 @@ export function App() {
   const detailTriggerRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const pendingRef = useRef<PlaybackSnapshot | null>(null)
-  const selectedSectors = !data
-    ? []
-    : mode === 'am'
-      ? data.morning.sectors
-      : mode === 'pm'
-        ? data.afternoon.sectors
-        : data.allDaySectors
-  const hasMinuteData = selectedSectors.some(
-    (sector) => sector.minuteFlow.length > 0,
+  const sectors = useMemo(
+    () => !data ? [] : mode === 'am' ? data.morning.sectors : mode === 'pm' ? data.afternoon.sectors : data.allDaySectors,
+    [data, mode],
   )
-  const playback = usePlayback(data !== null && hasMinuteData && !coverPinned)
+  const hasMinuteData = useMemo(() => sectors.some((sector) => sector.minuteFlow.length > 0), [sectors])
+  const playback = usePlayback(data !== null && hasMinuteData && !coverPinned, studio)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -119,7 +121,7 @@ export function App() {
       try {
         const nextData = await loadDailyFlow(controller.signal, MAX_VISIBLE_SECTORS)
         if (controller.signal.aborted) return
-        const nextMarket = await loadMarketOverview(nextData.tradingDate, marketSession, controller.signal)
+        const nextMarket = studio ? EMPTY_MARKET : await loadMarketOverview(nextData.tradingDate, marketSession, controller.signal)
           .catch(() => EMPTY_MARKET)
         if (controller.signal.aborted) return
         const next: PlaybackSnapshot = { data: nextData, market: nextMarket, session: marketSession }
@@ -150,7 +152,7 @@ export function App() {
       controller.abort()
       window.clearInterval(interval)
     }
-  }, [marketSession, retry])
+  }, [marketSession, retry, studio])
 
   const applyPending = () => {
     if (pendingRef.current?.session === marketSession) {
@@ -165,7 +167,7 @@ export function App() {
   }
   useEffect(() => {
     const update = () => {
-      setRoute(getPresentationRoute(window.location.pathname))
+      setRoute(readRoute())
       setCoverPinned(new URLSearchParams(window.location.search).get('cover') === '1')
       playback.restart()
     }
@@ -197,18 +199,15 @@ export function App() {
     if (playback.phase === 'complete' || (!hasMinuteData && pending)) replay()
     else playback.toggle()
   }
-  const sectors = useMemo(
-    () =>
-      !data
-        ? []
-        : mode === 'am'
-          ? data.morning.sectors
-          : mode === 'pm'
-            ? data.afternoon.sectors
-            : data.allDaySectors,
-    [data, mode],
-  )
   const timeline = useMemo(() => buildChartTimeline(sectors), [sectors])
+  const studioEdition = useMemo(() => studio ? getReportEdition(mode, data?.tradingDate) : null, [studio, mode, data?.tradingDate])
+  const editionLabel = studioEdition?.session
+  useEffect(() => {
+    if (!studio) return
+    const previousTitle = document.title
+    document.title = `板块资金回放 · ${editionLabel}`
+    return () => { document.title = previousTitle }
+  }, [studio, editionLabel])
   const framePosition = playback.chartProgress * (timeline.length - 1)
   const frameIndex = Math.min(timeline.length - 1, Math.floor(framePosition))
   const time = timeline[frameIndex] ?? (mode === 'pm' ? '13:00' : '09:30')
@@ -219,18 +218,18 @@ export function App() {
   const headerProgress = !hasMinuteData ? 1 : playback.reducedMotion
     ? (overviewVisible ? 0 : 1)
     : playback.transition
-  const headingOpacity = 1 - clamp(headerProgress / 0.36)
-  const stampOpacity = clamp((headerProgress - 0.52) / 0.48)
-  const chartReady = !hasMinuteData || playback.phase !== 'overview'
+  const headingOpacity = 1 - clamp(headerProgress / 0.35)
+  const stampOpacity = clamp((headerProgress - 0.35) / 0.65)
+  const chartReady = studio || !hasMinuteData || playback.phase !== 'overview'
   const chartReveal =
-    !hasMinuteData || playback.reducedMotion
+    studio || !hasMinuteData || playback.reducedMotion
       ? 1
-      : clamp((playback.transition - 0.12) / 0.88)
-  // The chart's text waits until the first cards have cleared its space.
+      : clamp((playback.transition - 0.2) / 0.8)
   const chartChromeReveal =
-    !hasMinuteData || playback.reducedMotion
+    studio || !hasMinuteData || playback.reducedMotion
       ? 1
-      : clamp((playback.transition - 0.48) / 0.52)
+      : clamp((playback.transition - 0.52) / 0.48)
+  const studioResult = hasMinuteData && playback.chartProgress === 1
   const closeDetails = () => {
     dialogRef.current?.close()
     setDetails(false)
@@ -243,9 +242,10 @@ export function App() {
   const session: SessionKey =
     mode === 'am' ? 'morning' : mode === 'pm' ? 'afternoon' : 'summary'
 
-  if (!data || coverPinned)
+  if ((!data && !studio) || coverPinned)
     return (
       <LoadingCover
+        studio={studio}
         mode={mode}
         tradingDate={data?.tradingDate}
         error={error}
@@ -267,21 +267,34 @@ export function App() {
 
   return (
     <main
-      className={`broadcast${recording ? ' broadcast--recording' : ''}`}
+      className={`broadcast${recording ? ' broadcast--recording' : ''}${studio ? ' broadcast--studio' : ''}`}
       data-phase={playback.phase}
     >
-      <header className="broadcast-header">
+      {studioEdition ? (
+        <header className="studio-header">
+          <div className="studio-identity">
+            <div className="studio-edition">
+              <time dateTime={studioEdition.date}>{studioEdition.date.slice(5).replace('-', '.')}</time>
+              <span>{editionLabel}</span>
+            </div>
+            <h1>板块资金流向</h1>
+          </div>
+          <span className="studio-header-clock">
+            <span>{studioResult ? '数据截至' : '回放时点'}</span>
+            <strong>{hasMinuteData ? time : '—'}</strong>
+          </span>
+        </header>
+      ) : <header className="broadcast-header">
         <div className="broadcast-heading">
           <h1 style={{ opacity: headingOpacity }} aria-hidden={headingOpacity === 0}>
-            主力资金<span>流向</span>
+            资金回顾
           </h1>
-          <div className="report-edition-track" style={{ opacity: stampOpacity, transform: `translateX(${(1 - headerProgress) * 100}%)` }} aria-hidden={stampOpacity === 0}>
+          <div className="report-edition-track">
             <div
               className={`report-edition report-edition--${mode === 'am' ? 'midday' : 'close'}`}
-              style={{ transform: `translateX(${(headerProgress - 1) * 100}%)` }}
             >
-              <time dateTime={data.tradingDate}>
-                {data.tradingDate.slice(5).replace('-', '.')}
+              <time dateTime={data?.tradingDate}>
+                {data?.tradingDate.slice(5).replace('-', '.')}
               </time>
               <span>{mode === 'am' ? '午盘' : '收盘'}</span>
             </div>
@@ -290,25 +303,21 @@ export function App() {
             <strong>{hasMinuteData ? time : '—'}</strong>
           </div>
         </div>
-      </header>
+      </header>}
 
       <section className="presentation" aria-label="市场资金演播">
         <div
           className="chart-panel"
           style={{
+            visibility: chartReady ? 'visible' : 'hidden',
             opacity: chartReady ? chartReveal : 0,
-            transform:
-              !chartReady || playback.reducedMotion
-                ? 'none'
-                : `perspective(1000px) translateY(${(1 - chartReveal) * 18}px) rotateX(${(1 - chartReveal) * -7}deg) scale(${0.985 + chartReveal * 0.015})`,
+            transform: chartReady && chartReveal < 1 ? `translateY(${(1 - chartReveal) * 12}px)` : 'none',
           }}
           aria-hidden={!chartReady}
           inert={!chartReady}
         >
           <div className="chart-caption" style={{ opacity: chartChromeReveal }}>
-            <span>
-              板块主力净流向 <em>／ 亿 元</em>
-            </span>
+            {studio ? <span>主力净流向 <em>／ 亿元</em></span> : <span>板块主力净流向 <em>／ 亿 元</em></span>}
             <div className="flow-legend">
               <span className="positive">
                 <i />
@@ -323,32 +332,43 @@ export function App() {
           <div
             className={`chart-canvas${playback.chartProgress === 1 ? ' chart-canvas--finished' : ''}`}
           >
-            <EnergyScene
+            {(!studio || hasMinuteData) && <EnergyScene
               sectors={sectors}
               session={session}
               progress={playback.chartProgress}
-              reveal={playback.reducedMotion ? 1 : playback.transition}
-            />
-            {!hasMinuteData && (
+              reveal={playback.reducedMotion || !hasMinuteData ? 1 : studio
+                ? clamp(playback.elapsed / STUDIO_LABEL_ENTRANCE)
+                : playback.transition}
+              recording={recording}
+              reducedMotion={playback.reducedMotion}
+              studio={studio}
+            />}
+            {studio && !data ? (
+              <div className="studio-chart-status">
+                <div className="studio-chart-grid" aria-hidden="true" />
+                <div className="studio-chart-status-copy" role="status">
+                  {error ? '资金数据暂未就绪' : '正在读取分时资金'}
+                  {error && <button type="button" onClick={() => { setError(''); setRetry((value) => value + 1) }}>重新获取</button>}
+                </div>
+              </div>
+            ) : !hasMinuteData && (
               <div className="empty-session">
                 <span>尚未开始的轨迹</span>
                 <h2>{MODE_LABEL[mode]}暂无分钟数据</h2>
                 <p>
-                  保留全部 {sectors.length} 个板块，不以零值或其他时段替代。
-                  <br />
-                  可先切换时段，或在新行情就绪后重播。
+                  {studio ? '当前时段的分时轨迹尚未就绪。' : <>保留全部 {sectors.length} 个板块，不以零值或其他时段替代。<br />可先切换时段，或在新行情就绪后重播。</>}
                 </p>
-                <div>
+                {!studio && <div>
                   {sectors.map((sector) => (
                     <span key={sector.code}>{sector.name}</span>
                   ))}
-                </div>
+                </div>}
               </div>
             )}
           </div>
         </div>
 
-        <div
+        {!studio && data && <div
           className="market-overview"
           style={{ visibility: overviewVisible ? 'visible' : 'hidden' }}
           aria-hidden={!overviewVisible}
@@ -372,7 +392,7 @@ export function App() {
               reducedMotion={playback.reducedMotion}
             />
           )}
-        </div>
+        </div>}
       </section>
 
       <footer className="broadcast-footer">
@@ -416,6 +436,7 @@ export function App() {
             className="detail-button"
             ref={detailTriggerRef}
             type="button"
+            disabled={!data}
             onClick={openDetails}
           >
             数据说明
@@ -439,7 +460,7 @@ export function App() {
           <Icon name="exit" />
         </button>
       )}
-      {details && (
+      {details && data && (
         <dialog
           open
           className="data-dialog"
@@ -460,17 +481,17 @@ export function App() {
           <p>
             板块累计资金来自腾讯。分钟轨迹沿用现有价格、成交量估算与本地资金快照校准，不代表逐分钟官方成交明细；概念板块可能重叠，不能相加作为全市场资金。
           </p>
-          <p>
+          {studio ? <p>蓝色游标标记当前回放时点。开盘段略加速展示，游标、曲线端点和板块金额使用同一进度。</p> : <p>
             市场首页显示上证指数、沪深成交额和涨跌家数。成交额以亿元四舍五入显示；涨跌比例条中，红色为上涨，灰色为平盘，绿色为下跌。指数优先使用东方财富，失败时使用腾讯报价；涨跌家数只取东方财富，两市数据不全时显示“—”，不补零。
-          </p>
+          </p>}
           <p>
             图中金额为所选时段资金轨迹；上午、下午从时段起点归零。当前数据日：
             {data.tradingDate}，最后可用分钟：
             {hasMinuteData ? timeline.at(-1) : '暂无数据'}。
           </p>
-          <p>
+          {!studio && <p>
             首页仅使用同一交易日的本地时段快照：上午路径读取 11:30 午盘，下午及全天路径读取 15:00 收盘。未采集到的数据留空，不用之后的实时行情补填。
-          </p>
+          </p>}
           {route.capital && <p>
             横条以零为中线，向右为净流入，向左为净流出，四档共用同一比例尺。
             四项资金展示东方财富接口的超大单、大单、中单、小单净流入，合并沪深两市相同交易日、相同分钟的对应字段，金额由元换算为亿元。

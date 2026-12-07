@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getCapitalReadings } from './capitalReadings'
+import { getCapitalReadings, selectCapitalHighlight } from './capitalReadings'
 import type { CapitalSnapshot } from './marketOverview'
 
 const snapshot: CapitalSnapshot = {
@@ -26,5 +26,17 @@ describe('capital order-size readings', () => {
   it('preserves genuine zero and rejects missing or non-finite amounts independently', () => {
     expect(getCapitalReadings({ ...snapshot, superLarge: 0, large: Infinity, medium: NaN, small: null }).map(r => r.value)).toEqual([0, null, null, null])
     expect(getCapitalReadings(null).every(r => r.value === null)).toBe(true)
+  })
+})
+
+describe('opening capital highlight', () => {
+  it('uses the largest absolute net reading, regardless of sign', () => {
+    expect(selectCapitalHighlight(getCapitalReadings(snapshot))).toMatchObject({ id: 'small', value: -700 })
+  })
+
+  it('keeps the first real reading on ties and accepts zero without inventing missing data', () => {
+    expect(selectCapitalHighlight(getCapitalReadings({ ...snapshot, superLarge: null, large: 0, medium: null, small: 0 })))
+      .toMatchObject({ id: 'large', value: 0 })
+    expect(selectCapitalHighlight(getCapitalReadings(null))).toBeNull()
   })
 })
