@@ -160,13 +160,6 @@ export function EnergyScene({
     axisLayer.className = 'flow-axis-layer'
     axisLayer.setAttribute('aria-hidden', 'true')
     host.appendChild(axisLayer)
-    const cursor = studio && !reducedMotion ? document.createElement('div') : null
-    if (cursor) {
-      cursor.className = 'studio-playhead'
-      cursor.setAttribute('aria-hidden', 'true')
-      // Keep one isolated motion layer underneath the labels, not over the data text.
-      host.insertBefore(cursor, labelLayer)
-    }
     const ranked = [...sectors]
       .filter((item) => item.minuteFlow.length > 0)
       .sort((a, b) => b.netInflow - a.netInflow)
@@ -191,7 +184,7 @@ export function EnergyScene({
       plotBottom = -6.95,
       chartLeft = studio ? -3.61 : -3.7,
       // 回收一点走势宽度，给末端到右侧标签之间的连线留出空间。
-      chartRight = studio ? 0.06 : recording ? -0.03 : -0.35
+      chartRight = studio ? -0.12 : recording ? -0.03 : -0.35
     const labelLeft = studio ? .548 : recording ? .55 : .57
     const toY = (value: number) =>
       plotBottom +
@@ -229,9 +222,19 @@ export function EnergyScene({
     })
     const percentX = (x: number) => ((x - LEFT) / (RIGHT - LEFT)) * 100
     const percentY = (y: number) => ((TOP - y) / (TOP - BOTTOM)) * 100
-    if (cursor) {
-      cursor.style.top = `${percentY(plotTop)}%`
-      cursor.style.height = `${percentY(plotBottom) - percentY(plotTop)}%`
+    // 零轴位置随数据范围变化，背景分界也必须使用同一坐标映射。
+    const zone = studio ? document.createElement('div') : null
+    if (zone) {
+      zone.className = 'studio-flow-zones'
+      zone.setAttribute('aria-hidden', 'true')
+      zone.style.left = `${percentX(chartLeft)}%`
+      // 延伸到板块名称区域，继续沿用真实零轴位置，而不是按标签正负分色。
+      zone.style.width = `${95 - percentX(chartLeft)}%`
+      // 标签可能超出绘图区上下边界，背景覆盖整张图并保留实际零轴高度。
+      zone.style.top = '5px'
+      zone.style.height = '95.3%'
+      zone.style.setProperty('--zero-position', `${percentY(toY(0))}%`)
+      host.insertBefore(zone, renderer.domElement)
     }
     yValues.forEach((value) => {
       const tick = document.createElement('span')
@@ -347,12 +350,6 @@ export function EnergyScene({
       const reveal = revealRef.current
       const axisOpacity = studio ? '1' : String(clamp(reveal * 2))
       if (axisLayer.style.opacity !== axisOpacity) axisLayer.style.opacity = axisOpacity
-      if (cursor) {
-        const pixelRatio = Math.max(1, window.devicePixelRatio || 1)
-        const x = width * percentX(chartLeft + p * (chartRight - chartLeft)) / 100
-        cursor.style.transform = `translateX(${Math.round(x * pixelRatio) / pixelRatio}px)`
-        cursor.hidden = p === 1
-      }
       const exact = p * Math.max(timeline.length - 1, 1)
       const index = Math.min(timeline.length - 1, Math.floor(exact))
       const ratio = exact - index
@@ -411,7 +408,7 @@ export function EnergyScene({
           window.devicePixelRatio,
           labelLeft,
         )
-        const visibility = reducedMotion ? 1 : getFlowLabelReveal(reveal, visual.rank, visuals.length)
+        const visibility = studio || reducedMotion ? 1 : getFlowLabelReveal(reveal, visual.rank, visuals.length)
         const enterOffset = (1 - visibility) * (studio ? 5 : 8)
         const dpr = Math.max(1, window.devicePixelRatio || 1)
         const left = position.left + (studio ? Math.round(enterOffset * dpr) / dpr : enterOffset)
@@ -466,7 +463,7 @@ export function EnergyScene({
         )
         ;(visual.line.material as LineMaterial).linewidth =
           getFlowLineStyle(visual.sector.netInflow, maxAbs).linewidth *
-          (studio ? Math.max(1.05, width / 625) : Math.max(recording ? 1.18 : 1, width / 520))
+          (studio ? Math.max(1.4, width / 470) : Math.max(recording ? 1.18 : 1, width / 520))
         if (studio) (visual.connector.material as LineMaterial).linewidth = Math.max(.75, width / 825)
       })
       lastIndex = -1
@@ -492,7 +489,7 @@ export function EnergyScene({
           (grid.material as THREE.Material).dispose()
       })
       gridMaterial.dispose()
-      cursor?.remove()
+      zone?.remove()
       labelLayer.remove()
       axisLayer.remove()
       renderer.dispose()

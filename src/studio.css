@@ -3,8 +3,8 @@ body:has(.broadcast.broadcast--studio) { background: #eeeff4; background-image: 
 .broadcast.broadcast--studio {
   --red: #c9153d;
   --green: #00764c;
-  --studio-amount-in: #e00027;
-  --studio-amount-out: #008033;
+  --studio-amount-in: #b52e40;
+  --studio-amount-out: #28785a;
   --muted: #49546a;
   --studio-blue: #174ee6;
   --studio-ink: #11192b;
@@ -29,24 +29,42 @@ body:has(.broadcast.broadcast--studio) { background: #eeeff4; background-image: 
   display: flex; flex: none; align-items: flex-end; justify-content: space-between;
   gap: 2.3cqw; padding-bottom: clamp(11px, 3.5cqw, 32px);
 }
-.studio-identity { display: grid; min-width: 0; gap: 1.6cqw; }
+.studio-identity { display: grid; min-width: 0; gap: 1cqw; padding-left: 15px; transform-origin: left center; animation: studio-identity-arrive 650ms ease-out both; }
+@keyframes studio-identity-arrive {
+  0% { opacity: 0; transform: perspective(600px) translateZ(-1000px) scale(.45); }
+  65% { opacity: 1; transform: perspective(600px) translateZ(60px) scale(1.08); }
+  82% { opacity: 1; transform: perspective(600px) translateZ(-20px) scale(.98); }
+  100% { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-identity { animation: none; }
+}
 .studio-identity h1 {
-  margin: 0; font-size: clamp(18px, 6.4cqw, 65px); line-height: 1.2;
+  padding-left:3px;
+  margin: 0; font-size: clamp(12px, 3.8cqw, 48px); line-height: 1.2;
   font-weight: 750; letter-spacing: -.045em;
 }
 .studio-header-clock { display: grid; justify-items: end; gap: .6cqw; line-height: 1.14; white-space: nowrap; }
 .studio-header-clock > span { color: var(--muted); font-size: clamp(9px, 2.7cqw, 27px); font-weight: 600; }
-.studio-header-clock strong { color: var(--studio-blue); font-size: clamp(20px, 7.6cqw, 76px); font-weight: 740; letter-spacing: -.045em; }
+.studio-header-clock strong { color: #242323; font-size: clamp(28px, 8.5cqw, 105px); font-weight: 740; letter-spacing: -.045em; }
 .studio-edition { display: flex; gap: 1.35cqw; align-items: center; white-space: nowrap; }
-.studio-edition time { color: #304367; font-size: clamp(11px, 3.9cqw, 37px); font-weight: 720; letter-spacing: -.02em; line-height: 1.2; }
-.studio-edition > span { padding: .45cqw 1.45cqw; background: #e5ecff; color: #153eab; border-radius: 999px; font-size: clamp(10px, 2.9cqw, 28px); font-weight: 700; line-height: 1.34; }
+.studio-edition time {  font-size: clamp(11px, 5.9cqw, 37px); font-weight: 720; letter-spacing: -.02em; line-height: 1.2; }
+.studio-edition > span { padding: .45cqw 1.45cqw; background: #f5e7e5; color: #a3303a; border-radius: 999px; font-size: clamp(14px, 2.9cqw, 28px); font-weight: 700; line-height: 1.34; }
 .broadcast--studio .presentation { border-top-color: var(--studio-line); }
-.broadcast.broadcast--studio .chart-caption { padding-block: 2.7cqw 2.3cqw; color: var(--studio-ink); font-size: clamp(11px, 3.5cqw, 35px); }
+.broadcast.broadcast--studio .chart-caption {padding-left: 10px; padding-block: 2.7cqw 2.3cqw; color: var(--studio-ink); font-size: clamp(11px, 3.5cqw, 35px); }
 .broadcast.broadcast--studio .chart-caption em { color: var(--muted); font-size: .8em; }
 .broadcast.broadcast--studio .flow-legend { font-size: clamp(9px, 3.1cqw, 32px); }
 .broadcast.broadcast--studio .flow-legend i { height: 2px; border-radius: 99px; }
-.broadcast.broadcast--studio .chart-canvas { background: #fff; border: 1px solid var(--studio-line); border-radius: clamp(10px, 3.3cqw, 34px); overflow: hidden; }
+.broadcast.broadcast--studio .chart-canvas {border: 1px solid var(--studio-line); background: #fff;border-radius: clamp(10px, 3.3cqw, 34px); overflow: hidden; }
 .broadcast.broadcast--studio .chart-canvas::after { content: none; }
+/* 渐变分界由图表零轴坐标提供，不假设零轴位于正中。 */
+.studio-flow-zones {
+  position: absolute;
+  pointer-events: none;
+  background: linear-gradient(to bottom,
+    rgba(201, 21, 61, .055) 0%, rgba(201, 21, 61, .012) var(--zero-position),
+    rgba(0, 118, 76, .012) var(--zero-position), rgba(0, 118, 76, .055) 100%);
+}
 .studio-playhead {
   position: absolute; left: 0; width: max(1px, .23cqw); background: #174ee673;
   border-radius: 99px; pointer-events: none;
@@ -69,11 +87,11 @@ body:has(.broadcast.broadcast--studio) { background: #eeeff4; background-image: 
 .studio-chart-status-copy button { color: var(--studio-blue); background: #e5ecff; border: 0; border-radius: 999px; padding: .42em .85em; cursor: pointer; }
 .broadcast.broadcast--studio .flow-label {
   max-width: 44%; gap: .85cqw; padding-inline: .95cqw .65cqw; border-left-width: max(2px, .34cqw);
-  border-radius: 0 .6cqw .6cqw 0; color: #080b11; background: #fff;
+  border-radius: 0 .6cqw .6cqw 0; color: #080b11; background: transparent;
   font-size: min(40px, 4.35cqw, calc(var(--flow-label-height, 3.2cqh) * .80)); line-height: 1.15;
 }
-.broadcast.broadcast--studio .flow-label strong { font-weight: 700; line-height: 1.15; padding-block: .04em; }
-.broadcast.broadcast--studio .flow-label span { color: var(--studio-amount-in); font-weight: 800; }
+.broadcast.broadcast--studio .flow-label strong { font-family: 'Source Han Sans', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; font-weight: 600; line-height: 1.15; padding-block: .04em; }
+.broadcast.broadcast--studio .flow-label span { color: var(--studio-amount-in); font-family: 'D-DIN', 'Source Han Sans', 'Microsoft YaHei', sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
 .broadcast.broadcast--studio .flow-label.outflow span { color: var(--studio-amount-out); }
 .broadcast--studio :is(.y-axis-tick, .x-axis-tick) {
   color: var(--muted); font-family: inherit; font-size: 2.95cqw; font-weight: 650; line-height: 1.25;
@@ -90,10 +108,44 @@ body:has(.broadcast.broadcast--studio) { background: #eeeff4; background-image: 
 .broadcast--studio .recording-exit { color: var(--studio-blue); background: #f4f8ff; }
 .broadcast--studio .data-dialog { color: var(--studio-ink); background: #f8fbff; border-color: var(--studio-line); }
 .broadcast--studio .data-dialog :is(h2, summary, td, th, caption) { color: var(--studio-ink); }
-.broadcast--studio.edition-cover { --cover-gold: var(--studio-blue); --cover-gold-ink: white; }
+.broadcast--studio.edition-cover { --cover-gold: #b3303a; --cover-gold-ink: #fff; }
 .broadcast--studio .cover-masthead .brand-mark i { background: #2860ba; }
 .broadcast--studio .cover-masthead .brand-mark i:nth-child(2) { background: #164995; }
 .broadcast--studio .cover-masthead .brand-mark i:nth-child(3) { background: #6696e1; }
 .broadcast--studio :is(.cover-masthead, .cover-date-meta, .cover-caption, .cover-risk, .cover-status, .cover-data-note, .cover-feedback p) { color: var(--muted); }
 .broadcast--studio .cover-title { margin-top: 5cqw; letter-spacing: -.065em; }
 .broadcast--studio .cover-date { border-radius: 999px; font-size: 7.8cqw; }
+
+/* 封面使用暖纸色和克制的红绿线条，与资金回放保持一致。线条仅为装饰，不代表行情。 */
+.broadcast.broadcast--studio.edition-cover {
+  background: #f7f4ef;
+  color: #242323;
+}
+.broadcast--studio.edition-cover .cover-masthead { color: #5d5752; border-color: #ded7ce; }
+.broadcast--studio.edition-cover .cover-masthead .brand-mark i { background: #aa3540; }
+.broadcast--studio.edition-cover .cover-masthead .brand-mark i:nth-child(2) { background: #762831; }
+.broadcast--studio.edition-cover .cover-masthead .brand-mark i:nth-child(3) { background: #d0988e; }
+.broadcast--studio.edition-cover .cover-composition { margin-block: auto; padding-block: 4cqw; }
+.broadcast--studio.edition-cover .cover-date-meta { color: #877c73; letter-spacing: .08em; }
+.broadcast--studio.edition-cover .cover-date {
+  color: #a23039;
+  background: transparent;
+  padding: 1cqw 0 0;
+  font-size: 6cqw;
+  letter-spacing: .05em;
+}
+.broadcast--studio.edition-cover .cover-title { margin: 4cqw 0 0; gap: 1cqw; color: #26211f; font-size: 12cqw; letter-spacing: -.05em; }
+.broadcast--studio.edition-cover .cover-session { color: #a9303b; font-size: 22cqw; line-height: 1.08; }
+.broadcast--studio.edition-cover .cover-caption { color: #786b63; margin-top: 5cqw; }
+.broadcast--studio.edition-cover .cover-caption > span { background: #ac3440; }
+/* 日期与午盘/收盘组成唯一的阅读焦点，辅助信息保持安静。 */
+.broadcast--studio.edition-cover .cover-composition { margin-block: auto; padding-block: 0; }
+.broadcast--studio.edition-cover .cover-date-meta { margin-bottom: 4cqw; font-size: 3cqw; }
+.broadcast--studio.edition-cover .cover-date { padding: 0; color: #292421; font-size: 12cqw; font-weight: 800; line-height: 1.15; letter-spacing: 0; }
+.broadcast--studio.edition-cover .cover-title { margin: 5cqw 0 0; gap: 4cqw; font-size: 7cqw; font-weight: 650; line-height: 1.2; letter-spacing: 0; color: #71635b; }
+.broadcast--studio.edition-cover .cover-session { color: #a9303b; font-size: 24cqw; line-height: 1.05; font-weight: 850; }
+.broadcast--studio.edition-cover .cover-title > span:last-child { padding-top: 5cqw; border-top: 1px solid #d5ccc3; }
+.broadcast--studio.edition-cover .cover-data-note { color: #786f69; }
+.broadcast--studio.edition-cover .cover-risk { color: #8c8178; border-color: #ded7ce; }
+.broadcast--studio.edition-cover :is(.cover-play, .cover-feedback button) { background: #a9303b; color: #fff; }
+.broadcast--studio.edition-cover :is(.cover-play, .cover-feedback button):focus-visible { outline: 3px solid #a9303b; outline-offset: 3px; }

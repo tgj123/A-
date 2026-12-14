@@ -85,6 +85,10 @@ export function App() {
   const [coverPinned, setCoverPinned] = useState(
     () => new URLSearchParams(window.location.search).get('cover') === '1',
   )
+  const [loopEnabled, setLoopEnabled] = useState(
+    () => new URLSearchParams(window.location.search).get('loop') === '1',
+  )
+  const [identityCycle, setIdentityCycle] = useState(0)
   const [snapshot, setSnapshot] = useState<PlaybackSnapshot | null>(null)
   const [error, setError] = useState('')
   const [warning, setWarning] = useState('')
@@ -169,11 +173,23 @@ export function App() {
     const update = () => {
       setRoute(readRoute())
       setCoverPinned(new URLSearchParams(window.location.search).get('cover') === '1')
+      setLoopEnabled(new URLSearchParams(window.location.search).get('loop') === '1')
       playback.restart()
     }
     window.addEventListener('popstate', update)
     return () => window.removeEventListener('popstate', update)
   }, [playback.restart])
+  useEffect(() => {
+    if (!studio || !loopEnabled || !data || !hasMinuteData || coverPinned ||
+        playback.reducedMotion || playback.phase !== 'complete') return
+    // Reuse the loaded snapshot; apply any refresh only at the replay boundary.
+    const timer = window.setTimeout(() => {
+      applyPending()
+      setIdentityCycle((cycle) => cycle + 1)
+      playback.restart()
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [studio, loopEnabled, data, hasMinuteData, coverPinned, playback.reducedMotion, playback.phase, playback.restart, marketSession])
   const toggleRecording = () => {
     const next = !recording
     setRecording(next)
@@ -242,7 +258,7 @@ export function App() {
   const session: SessionKey =
     mode === 'am' ? 'morning' : mode === 'pm' ? 'afternoon' : 'summary'
 
-  if ((!data && !studio) || coverPinned)
+  if (!data || coverPinned)
     return (
       <LoadingCover
         studio={studio}
@@ -272,15 +288,15 @@ export function App() {
     >
       {studioEdition ? (
         <header className="studio-header">
-          <div className="studio-identity">
+          <div className="studio-identity" key={identityCycle}>
             <div className="studio-edition">
-              <time dateTime={studioEdition.date}>{studioEdition.date.slice(5).replace('-', '.')}</time>
+              <time dateTime={studioEdition.date}>{studioEdition.dateLabel}</time>
               <span>{editionLabel}</span>
             </div>
-            <h1>板块资金流向</h1>
+            <h1>资金流向</h1>
           </div>
           <span className="studio-header-clock">
-            <span>{studioResult ? '数据截至' : '回放时点'}</span>
+            {/* <span>{studioResult ? '数据截至' : '回放时点'}</span> */}
             <strong>{hasMinuteData ? time : '—'}</strong>
           </span>
         </header>
@@ -481,7 +497,7 @@ export function App() {
           <p>
             板块累计资金来自腾讯。分钟轨迹沿用现有价格、成交量估算与本地资金快照校准，不代表逐分钟官方成交明细；概念板块可能重叠，不能相加作为全市场资金。
           </p>
-          {studio ? <p>蓝色游标标记当前回放时点。开盘段略加速展示，游标、曲线端点和板块金额使用同一进度。</p> : <p>
+          {studio ? <p>开盘段略加速展示，曲线端点和板块金额使用同一回放进度。</p> : <p>
             市场首页显示上证指数、沪深成交额和涨跌家数。成交额以亿元四舍五入显示；涨跌比例条中，红色为上涨，灰色为平盘，绿色为下跌。指数优先使用东方财富，失败时使用腾讯报价；涨跌家数只取东方财富，两市数据不全时显示“—”，不补零。
           </p>}
           <p>

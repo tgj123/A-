@@ -34,7 +34,7 @@ export function LoadingCover({ studio, mode, tradingDate, error, pinned, recordi
           <span className="cover-session">{edition.session}</span>
           <span>资金流向</span>
         </h1>
-        <div className="cover-caption"><span aria-hidden="true" />看清板块资金的每一步</div>
+        {!studio && <div className="cover-caption"><span aria-hidden="true" />看清板块资金的每一步</div>}
         {!studio && <div className="cover-index" aria-hidden="true">
           <span>板块资金</span><span>分时轨迹</span>
         </div>}

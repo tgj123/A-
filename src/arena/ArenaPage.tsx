@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadDailyFlow } from '../data/fundFlow'
 import type { DailyFundFlow, SectorFlow } from '../types'
-import { formatDate, formatAmount } from '../utils/format'
+import { formatAmount } from '../utils/format'
+import { getReportEdition } from '../utils/reportEdition'
 import {
   ARENA_SELECTED_COUNT,
   BATTLE_START,
@@ -211,7 +212,7 @@ export function ArenaPage({ route }: { route: ArenaRoute }) {
         <header className="arena-head">
           <div className="arena-head-left" style={{ opacity: openingProgress, transform: openingProgress < 1 ? `translateY(${(1 - openingProgress) * 22}px)` : undefined }}>
             <div className="arena-edition">
-              <time dateTime={data.tradingDate}>{formatDate(data.tradingDate)}</time>
+              <time dateTime={data.tradingDate}>{getReportEdition(route, data.tradingDate).dateLabel}</time>
               <span>{SESSION_LABEL[route]}</span>
             </div>
             <h1 className="arena-title">板块资金榜</h1>
