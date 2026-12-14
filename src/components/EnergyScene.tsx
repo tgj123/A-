@@ -463,7 +463,7 @@ export function EnergyScene({
         )
         ;(visual.line.material as LineMaterial).linewidth =
           getFlowLineStyle(visual.sector.netInflow, maxAbs).linewidth *
-          (studio ? Math.max(1.4, width / 470) : Math.max(recording ? 1.18 : 1, width / 520))
+          (studio ? Math.max(1.4 , width / 470) : Math.max(recording ? 1.18 : 1, width / 520))
         if (studio) (visual.connector.material as LineMaterial).linewidth = Math.max(.75, width / 825)
       })
       lastIndex = -1
